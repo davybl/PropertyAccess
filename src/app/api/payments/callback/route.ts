@@ -1,4 +1,3 @@
-import { NextResponse } from "next/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 
 interface CallbackMetadataItem {
@@ -11,8 +10,8 @@ interface DarajaCallbackPayload {
     stkCallback?: {
       MerchantRequestID?: string;
       CheckoutRequestID?: string;
-      ResultCode?: number;
-      ResultDesc?: string;
+      ResultCode?: number | string | null;
+      ResultDesc?: string | null;
       CallbackMetadata?: {
         Item?: CallbackMetadataItem[];
       };
@@ -20,80 +19,155 @@ interface DarajaCallbackPayload {
   };
 }
 
+function acceptedCallback() {
+  return Response.json({ ResultCode: 0, ResultDesc: "Accepted" });
+}
+
+function invalidCallback(message: string) {
+  return Response.json({ ok: false, error: message }, { status: 400 });
+}
+
 export async function POST(request: Request) {
+  let checkoutRequestId: string | null = null;
+  let merchantRequestId: string | null = null;
+  let receiptNumber: string | null = null;
+
+  const expectedToken = process.env.DARAJA_CALLBACK_SECRET;
+  const suppliedToken = new URL(request.url).searchParams.get("token");
+  if (!suppliedToken) {
+    return Response.json({ ok: false, error: "Invalid callback token." }, { status: 401 });
+  }
+
+  if (!expectedToken) {
+    console.error("DARAJA_CALLBACK_SECRET is not configured.");
+    return Response.json(
+      { ok: false, error: "Callback authentication is not configured." },
+      { status: 500 }
+    );
+  }
+
+  if (suppliedToken !== expectedToken) {
+    return Response.json({ ok: false, error: "Invalid callback token." }, { status: 401 });
+  }
+
+  let payload: DarajaCallbackPayload;
   try {
-    const payload = (await request.json()) as DarajaCallbackPayload;
-    const callback = payload?.Body?.stkCallback;
+    payload = (await request.json()) as DarajaCallbackPayload;
+  } catch {
+    return invalidCallback("Invalid callback JSON.");
+  }
 
-    if (!callback?.CheckoutRequestID) {
-      return NextResponse.json({ ResultCode: 0, ResultDesc: "Accepted" });
+  const callback = payload?.Body?.stkCallback;
+  if (!callback) {
+    console.warn("Daraja callback did not include an STK callback body.");
+    return invalidCallback("Missing STK callback body.");
+  }
+
+  checkoutRequestId = callback.CheckoutRequestID ?? null;
+  merchantRequestId = callback.MerchantRequestID ?? null;
+  if (!checkoutRequestId) {
+    console.warn("Daraja callback did not include a CheckoutRequestID.");
+    return invalidCallback("Missing CheckoutRequestID.");
+  }
+
+  const rawResultCode = callback.ResultCode;
+  if (
+    rawResultCode === null ||
+    rawResultCode === undefined ||
+    (typeof rawResultCode === "string" && rawResultCode.trim() === "")
+  ) {
+    console.warn("Daraja callback did not include a valid ResultCode.", {
+      checkoutRequestId,
+      merchantRequestId,
+    });
+    return invalidCallback("Missing ResultCode.");
+  }
+
+  const resultCode =
+    typeof rawResultCode === "number" ? rawResultCode : Number(rawResultCode);
+  if (!Number.isSafeInteger(resultCode)) {
+    console.warn("Daraja callback contained an invalid ResultCode.", {
+      checkoutRequestId,
+      merchantRequestId,
+    });
+    return invalidCallback("Invalid ResultCode.");
+  }
+
+  const metadata = callback.CallbackMetadata?.Item ?? [];
+  const getMetadataValue = (name: string) =>
+    metadata.find((item) => item.Name === name)?.Value;
+  const rawAmount = getMetadataValue("Amount");
+  const rawReceipt = getMetadataValue("MpesaReceiptNumber");
+  const rawPhoneNumber = getMetadataValue("PhoneNumber");
+
+  let amountKes: number | null = null;
+  if (rawAmount !== undefined) {
+    const parsedAmount =
+      typeof rawAmount === "number" ? rawAmount : Number(rawAmount);
+    if (!Number.isFinite(parsedAmount)) {
+      return invalidCallback("Invalid callback Amount.");
     }
+    amountKes = parsedAmount;
+  }
 
+  receiptNumber = rawReceipt ? String(rawReceipt) : null;
+  if (rawPhoneNumber !== undefined) {
+    console.info("Daraja callback payer phone received.", {
+      checkoutRequestId,
+      merchantRequestId,
+      phoneNumber: String(rawPhoneNumber),
+    });
+  }
+
+  try {
     const admin = createAdminClient();
-    const { data: tx } = await admin
-      .from("mpesa_transactions")
-      .select("id, user_id, category, status")
-      .eq("checkout_request_id", callback.CheckoutRequestID)
-      .maybeSingle();
+    const { data, error } = await admin.rpc("complete_mpesa_transaction", {
+      p_checkout_request_id: checkoutRequestId,
+      p_merchant_request_id: merchantRequestId,
+      p_receipt: receiptNumber,
+      p_amount_kes: amountKes,
+      p_result_code: resultCode,
+      p_result_desc: callback.ResultDesc ?? null,
+      p_pass_duration_days: 7,
+    });
 
-    if (!tx) {
-      return NextResponse.json({ ResultCode: 0, ResultDesc: "Accepted" });
+    if (error) {
+      throw new Error(`complete_mpesa_transaction RPC failed: ${error.message}`);
     }
 
-    // Idempotency check: ignore duplicate Safaricom retries if already processed
-    if (tx.status === "completed") {
-      return NextResponse.json({ ResultCode: 0, ResultDesc: "Accepted" });
-    }
-
-    const resultCode = Number(callback.ResultCode ?? -1);
-    const resultDesc = callback.ResultDesc || "";
-
-    if (resultCode === 0) {
-      const items = callback.CallbackMetadata?.Item || [];
-      const receiptItem = items.find(
-        (item) => item.Name === "MpesaReceiptNumber"
-      );
-      const receiptNumber = receiptItem?.Value
-        ? String(receiptItem.Value)
-        : null;
-
-      await admin
-        .from("mpesa_transactions")
-        .update({
-          status: "completed",
-          mpesa_receipt_number: receiptNumber,
-          result_code: 0,
-          result_desc: resultDesc,
-          completed_at: new Date().toISOString(),
-        })
-        .eq("id", tx.id);
-
-      // Issue active 7-Day Category Pass
-      const startsAt = new Date();
-      const expiresAt = new Date(startsAt.getTime() + 7 * 24 * 60 * 60 * 1000);
-
-      await admin.from("category_passes").insert({
-        user_id: tx.user_id,
-        transaction_id: tx.id,
-        category: tx.category,
-        starts_at: startsAt.toISOString(),
-        expires_at: expiresAt.toISOString(),
+    if (data?.outcome === "rejected") {
+      console.warn("Daraja callback was rejected as a permanent mismatch.", {
+        checkoutRequestId,
+        merchantRequestId,
+        receiptNumber,
+        reason: data.reason,
+      });
+    } else if (data?.outcome === "ignored") {
+      console.info("Daraja callback was already finalized or did not match a transaction.", {
+        checkoutRequestId,
+        merchantRequestId,
+        receiptNumber,
       });
     } else {
-      const nextStatus = resultCode === 1032 ? "cancelled" : "failed";
-      await admin
-        .from("mpesa_transactions")
-        .update({
-          status: nextStatus,
-          result_code: resultCode,
-          result_desc: resultDesc,
-        })
-        .eq("id", tx.id);
+      console.info("Daraja callback processed.", {
+        checkoutRequestId,
+        merchantRequestId,
+        receiptNumber,
+        outcome: data?.outcome,
+      });
     }
 
-    return NextResponse.json({ ResultCode: 0, ResultDesc: "Accepted" });
-  } catch {
-    // Always acknowledge Safaricom callbacks with 200 OK so Safaricom stops retrying
-    return NextResponse.json({ ResultCode: 0, ResultDesc: "Accepted" });
+    return acceptedCallback();
+  } catch (error) {
+    console.error("CRITICAL: Daraja callback processing failed.", {
+      checkoutRequestId,
+      merchantRequestId,
+      receiptNumber,
+      error: error instanceof Error ? error.message : "Unknown error",
+    });
+    return Response.json(
+      { ok: false, error: "Callback processing failed." },
+      { status: 500 }
+    );
   }
 }

@@ -13,7 +13,6 @@ import {
   MapPin,
   ShieldCheck,
 } from "lucide-react";
-import { createClient } from "@/lib/supabase/client";
 import type { ActivePassSummary, PropertyCategory } from "@/types/property";
 
 export interface RevealHistoryItem {
@@ -69,14 +68,22 @@ export function MyUnlocksClient({
     setBusyId(revealId);
     setFeedback(null);
 
-    const supabase = createClient();
-    const { error } = await supabase
-      .from("contact_reveals")
-      .update({ viewing_status: nextStatus })
-      .eq("id", revealId);
-
-    if (error) {
-      setFeedback("Could not update status right now. Please try again.");
+    try {
+      const response = await fetch("/api/disputes", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ revealId, viewingStatus: nextStatus }),
+      });
+      const result = (await response.json()) as { error?: string };
+      if (!response.ok) {
+        setFeedback(result.error || "Could not update status right now. Please try again.");
+        setBusyId(null);
+        return;
+      }
+    } catch (error) {
+      setFeedback(
+        error instanceof Error ? error.message : "Could not update status right now."
+      );
       setBusyId(null);
       return;
     }
@@ -89,7 +96,7 @@ export function MyUnlocksClient({
 
     if (nextStatus === "disputed") {
       setFeedback(
-        "Unit flagged for Admin review under 24-hour protection. If confirmed occupied, your reveal credit or pass will be restored."
+        "Unit flagged for Admin review under 24-hour protection. If approved, your category pass will be extended by 24 hours."
       );
     }
 
@@ -204,7 +211,8 @@ export function MyUnlocksClient({
               const eligible24h = isWithin24Hours(item.revealed_at);
               const isDisputed =
                 item.viewing_status === "disputed" ||
-                item.viewing_status === "refund_approved";
+                item.viewing_status === "refund_approved" ||
+                item.viewing_status === "pass_extended";
               const isViewed = item.viewing_status === "viewed";
 
               return (

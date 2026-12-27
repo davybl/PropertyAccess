@@ -31,16 +31,17 @@ export default function RefundPolicyPage() {
 
         <section className="rounded-2xl border border-subtle bg-card p-5 sm:p-7">
           <h2 className="text-base font-extrabold text-ink">
-            24-hour listing credit or replacement
+            24-hour pass extension
           </h2>
           <p className="mt-2 text-sm leading-relaxed text-ink-secondary">
             If, within 24 hours of revealing a contact, you find that the
             listing is controlled by an unauthorized broker or the property is
             already rented or occupied, report it from the listing or your
             unlock history. Include accurate details that help us verify the
-            issue. If our review confirms the report, we will restore an
-            eligible reveal credit or provide a replacement reveal to the
-            applicable pass.
+            issue. If our review confirms the report, we will pause the listing
+            and extend the applicable category pass by 24 hours. Business Till
+            payments do not support automated B2C refunds or reversals, so this
+            remedy is a pass extension, not a cash refund.
           </p>
         </section>
 

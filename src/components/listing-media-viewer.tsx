@@ -8,6 +8,7 @@ import {
   MoveHorizontal,
   Orbit,
 } from "lucide-react";
+import { ListingGalleryViewer } from "@/components/listing-gallery-viewer";
 import type { ListingMediaItem } from "@/types/property";
 
 interface ListingMediaViewerProps {
@@ -32,11 +33,14 @@ export function ListingMediaViewer({
   const photos = media.filter((m) => m.media_type === "photo");
   const panoramas = media.filter((m) => m.media_type === "panorama_360");
   const floorplans = media.filter((m) => m.media_type === "floorplan");
+  const galleryMediaKey = media
+    .filter((m) => m.media_type === "photo" || m.media_type === "floorplan")
+    .map((m) => m.id)
+    .join(":");
 
   const [activeTab, setActiveTab] = useState<"photos" | "360" | "floorplan">(
     "photos"
   );
-  const [selectedPhotoIdx, setSelectedPhotoIdx] = useState(0);
 
   // Interactive drag-to-pan state for 360° panorama images
   const [panOffset, setPanOffset] = useState(50);
@@ -116,52 +120,24 @@ export function ListingMediaViewer({
 
       {/* TAB 1: PHOTOS */}
       {activeTab === "photos" && (
-        <div>
-          <div className="relative aspect-[16/10] w-full overflow-hidden bg-muted-surface">
-            {photos.length > 0 ? (
-              // eslint-disable-next-line @next/next/no-img-element
-              <img
-                src={photos[selectedPhotoIdx]?.public_url}
-                alt={photos[selectedPhotoIdx]?.caption || title}
-                className="h-full w-full object-cover"
-              />
-            ) : (
-              <div className="flex h-full w-full flex-col items-center justify-center bg-gradient-to-br from-emerald-brand/15 via-muted-surface to-card p-6 text-center">
-                <span className="rounded-full border border-emerald-brand/30 bg-emerald-brand/10 px-3 py-1 text-xs font-extrabold uppercase tracking-wider text-emerald-brand">
-                  {archetype}
-                </span>
-                <p className="mt-3 text-base font-bold text-ink">{title}</p>
-                <p className="mt-1 text-xs text-ink-secondary">
-                  {neighborhood}, {county} • Photos pending manager upload
-                </p>
-              </div>
-            )}
+        photos.length > 0 ? (
+          <ListingGalleryViewer
+            key={`photos:${galleryMediaKey}`}
+            media={media}
+            title={title}
+            displayMode="photos"
+          />
+        ) : (
+          <div className="flex aspect-[16/10] w-full flex-col items-center justify-center bg-gradient-to-br from-emerald-brand/15 via-muted-surface to-card p-6 text-center">
+            <span className="rounded-full border border-emerald-brand/30 bg-emerald-brand/10 px-3 py-1 text-xs font-extrabold uppercase tracking-wider text-emerald-brand">
+              {archetype}
+            </span>
+            <p className="mt-3 text-base font-bold text-ink">{title}</p>
+            <p className="mt-1 text-xs text-ink-secondary">
+              {neighborhood}, {county} • Photos pending manager upload
+            </p>
           </div>
-
-          {photos.length > 1 && (
-            <div className="flex gap-2 overflow-x-auto border-t border-subtle p-3">
-              {photos.map((photo, idx) => (
-                <button
-                  key={photo.id}
-                  type="button"
-                  onClick={() => setSelectedPhotoIdx(idx)}
-                  className={`relative h-14 w-20 shrink-0 overflow-hidden rounded-lg border-2 transition ${
-                    idx === selectedPhotoIdx
-                      ? "border-emerald-brand"
-                      : "border-transparent opacity-70 hover:opacity-100"
-                  }`}
-                >
-                  {/* eslint-disable-next-line @next/next/no-img-element */}
-                  <img
-                    src={photo.public_url}
-                    alt={photo.caption || `Photo ${idx + 1}`}
-                    className="h-full w-full object-cover"
-                  />
-                </button>
-              ))}
-            </div>
-          )}
-        </div>
+        )
       )}
 
       {/* TAB 2: 360° PANORAMA VIEWER */}
@@ -205,26 +181,24 @@ export function ListingMediaViewer({
 
       {/* TAB 3: FLOORPLAN */}
       {activeTab === "floorplan" && (
-        <div className="relative aspect-[16/10] w-full overflow-hidden bg-muted-surface">
-          {floorplans.length > 0 ? (
-            // eslint-disable-next-line @next/next/no-img-element
-            <img
-              src={floorplans[0].public_url}
-              alt={floorplans[0].caption || "Unit Floorplan"}
-              className="h-full w-full object-contain p-4"
-            />
-          ) : (
-            <div className="flex h-full w-full flex-col items-center justify-center p-6 text-center">
-              <Layers className="h-8 w-8 text-ink-muted" />
-              <p className="mt-2 text-sm font-bold text-ink">
-                No architectural floorplan attached
-              </p>
-              <p className="mt-1 text-xs text-ink-secondary">
-                Check the room dimensions and specifications listed below.
-              </p>
-            </div>
-          )}
-        </div>
+        floorplans.length > 0 ? (
+          <ListingGalleryViewer
+            key={`floorplan:${galleryMediaKey}`}
+            media={media}
+            title={title}
+            displayMode="floorplan"
+          />
+        ) : (
+          <div className="flex aspect-[16/10] w-full flex-col items-center justify-center p-6 text-center">
+            <Layers className="h-8 w-8 text-ink-muted" />
+            <p className="mt-2 text-sm font-bold text-ink">
+              No architectural floorplan attached
+            </p>
+            <p className="mt-1 text-xs text-ink-secondary">
+              Check the room dimensions and specifications listed below.
+            </p>
+          </div>
+        )
       )}
     </div>
   );

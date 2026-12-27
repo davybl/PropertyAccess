@@ -83,6 +83,22 @@ const REPORT_REASON_LABELS: Record<string, string> = {
   other: "Other",
 };
 
+async function postAdminAction<T>(
+  path: string,
+  body: Record<string, string>
+): Promise<T> {
+  const response = await fetch(path, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  });
+  const result = (await response.json()) as T & { error?: string };
+  if (!response.ok) {
+    throw new Error(result.error || "Admin action failed.");
+  }
+  return result;
+}
+
 export default function AdminModerationPage() {
   const router = useRouter();
   const [userEmail, setUserEmail] = useState<string | null>(null);
@@ -279,59 +295,19 @@ export default function AdminModerationPage() {
   ) => {
     setBusyId(managerId);
     setActionError(null);
-    const supabase = createClient();
-
-    const { error } = await supabase
-      .from("profiles")
-      .update({
-        kyc_status: decision,
-        kyc_notes:
-          decision === "rejected"
-            ? "Document could not be verified. Upload a clearer ID and ownership proof."
-            : null,
-      })
-      .eq("id", managerId);
-
-    if (error) {
-      setActionError(error.message);
-      setBusyId(null);
-      return;
-    }
-
     try {
-      const response = await fetch("/api/notifications", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          event: "kyc_status",
-          managerId,
-          decision,
-        }),
+      await postAdminAction("/api/admin/kyc-decision", {
+        managerId,
+        decision,
       });
-      if (!response.ok) {
-        const result = (await response.json()) as { error?: string };
-        setActionError(
-          `KYC decision saved, but notification failed: ${
-            result.error || "Unknown error."
-          }`
-        );
-        setBusyId(null);
-        return;
-      }
-    } catch (notificationError) {
+      setManagers((prev) => prev.filter((m) => m.id !== managerId));
+    } catch (error) {
       setActionError(
-        `KYC decision saved, but notification failed: ${
-          notificationError instanceof Error
-            ? notificationError.message
-            : "Network error."
-        }`
+        error instanceof Error ? error.message : "Could not save KYC decision."
       );
+    } finally {
       setBusyId(null);
-      return;
     }
-
-    setManagers((prev) => prev.filter((m) => m.id !== managerId));
-    setBusyId(null);
   };
 
   const handleListingReportAction = async (
@@ -340,40 +316,28 @@ export default function AdminModerationPage() {
   ) => {
     setBusyId(report.id);
     setActionError(null);
-    const supabase = createClient();
-
-    if (action === "archive") {
-      const { error } = await supabase
-        .from("listings")
-        .update({ status: "archived" })
-        .eq("id", report.listing_id);
-      if (error) {
-        setActionError(error.message);
-        setBusyId(null);
-        return;
+    try {
+      await postAdminAction("/api/admin/report-action", {
+        reportId: report.id,
+        action,
+      });
+      if (action === "archive") {
+        setListings((current) =>
+          current.map((item) =>
+            item.id === report.listing_id
+              ? { ...item, status: "archived" }
+              : item
+          )
+        );
       }
-      setListings((current) =>
-        current.map((item) =>
-          item.id === report.listing_id ? { ...item, status: "archived" } : item
-        )
+      setReports((current) => current.filter((item) => item.id !== report.id));
+    } catch (error) {
+      setActionError(
+        error instanceof Error ? error.message : "Could not update listing report."
       );
-    }
-
-    const nextStatus =
-      action === "review" ? "reviewed" : action === "dismiss" ? "dismissed" : "archived";
-    const { error } = await supabase
-      .from("listing_reports")
-      .update({ status: nextStatus, reviewed_at: new Date().toISOString() })
-      .eq("id", report.id);
-
-    if (error) {
-      setActionError(error.message);
+    } finally {
       setBusyId(null);
-      return;
     }
-
-    setReports((current) => current.filter((item) => item.id !== report.id));
-    setBusyId(null);
   };
 
   const toggleListingField = async (
@@ -381,42 +345,52 @@ export default function AdminModerationPage() {
     field: "is_featured" | "has_3d_tour"
   ) => {
     setBusyId(listing.id);
-    const nextValue = !listing[field];
-    const supabase = createClient();
-
-    const { error } = await supabase
-      .from("listings")
-      .update({ [field]: nextValue })
-      .eq("id", listing.id);
-
-    if (!error) {
+    setActionError(null);
+    const action = field === "is_featured" ? "toggle_featured" : "toggle_3d";
+    try {
+      const result = await postAdminAction<{
+        listing: Pick<AdminListing, "id" | "is_featured" | "has_3d_tour" | "status">;
+      }>("/api/admin/listing-action", { listingId: listing.id, action });
       setListings((prev) =>
         prev.map((item) =>
-          item.id === listing.id ? { ...item, [field]: nextValue } : item
+          item.id === listing.id
+            ? { ...item, [field]: result.listing[field] }
+            : item
         )
       );
+    } catch (error) {
+      setActionError(
+        error instanceof Error ? error.message : "Could not update listing."
+      );
+    } finally {
+      setBusyId(null);
     }
-    setBusyId(null);
   };
 
   const toggleListingStatus = async (listing: AdminListing) => {
     setBusyId(listing.id);
-    const nextStatus = listing.status === "active" ? "paused" : "active";
-    const supabase = createClient();
-
-    const { error } = await supabase
-      .from("listings")
-      .update({ status: nextStatus })
-      .eq("id", listing.id);
-
-    if (!error) {
+    setActionError(null);
+    try {
+      const result = await postAdminAction<{
+        listing: Pick<AdminListing, "id" | "is_featured" | "has_3d_tour" | "status">;
+      }>("/api/admin/listing-action", {
+        listingId: listing.id,
+        action: "toggle_status",
+      });
       setListings((prev) =>
         prev.map((item) =>
-          item.id === listing.id ? { ...item, status: nextStatus } : item
+          item.id === listing.id
+            ? { ...item, status: result.listing.status }
+            : item
         )
       );
+    } catch (error) {
+      setActionError(
+        error instanceof Error ? error.message : "Could not update listing status."
+      );
+    } finally {
+      setBusyId(null);
     }
-    setBusyId(null);
   };
 
   const handleDisputeAction = async (
@@ -424,31 +398,29 @@ export default function AdminModerationPage() {
     action: "pause_and_approve" | "dismiss"
   ) => {
     setBusyId(dispute.id);
-    const supabase = createClient();
-
-    if (action === "pause_and_approve" && dispute.listing_id) {
-      await supabase
-        .from("listings")
-        .update({ status: "paused", vacant_units: 0 })
-        .eq("id", dispute.listing_id);
-
-      setListings((prev) =>
-        prev.map((l) =>
-          l.id === dispute.listing_id ? { ...l, status: "paused" } : l
-        )
+    setActionError(null);
+    try {
+      await postAdminAction("/api/admin/dispute-action", {
+        revealId: dispute.id,
+        action: action === "pause_and_approve" ? "restore_pass" : "dismiss",
+      });
+      if (action === "pause_and_approve" && dispute.listing_id) {
+        setListings((prev) =>
+          prev.map((listing) =>
+            listing.id === dispute.listing_id
+              ? { ...listing, status: "paused" }
+              : listing
+          )
+        );
+      }
+      setDisputes((prev) => prev.filter((item) => item.id !== dispute.id));
+    } catch (error) {
+      setActionError(
+        error instanceof Error ? error.message : "Could not resolve dispute."
       );
+    } finally {
+      setBusyId(null);
     }
-
-    await supabase
-      .from("contact_reveals")
-      .update({
-        viewing_status:
-          action === "pause_and_approve" ? "refund_approved" : "resolved",
-      })
-      .eq("id", dispute.id);
-
-    setDisputes((prev) => prev.filter((d) => d.id !== dispute.id));
-    setBusyId(null);
   };
 
   if (loading) {
@@ -737,6 +709,11 @@ export default function AdminModerationPage() {
         {/* TAB 3: 24H REFUND & UNAVAILABLE DISPUTES */}
         {activeTab === "disputes" && (
           <>
+            <p className="rounded-xl border border-amber-featured/30 bg-amber-featured/10 p-3 text-xs text-ink-secondary">
+              Business Till payments do not support automated B2C refunds or
+              reversals. Approved disputes pause the listing and extend the
+              tenant&apos;s pass by 24 hours.
+            </p>
             {disputes.length === 0 ? (
               <div className="rounded-2xl border border-subtle bg-card p-8 text-center">
                 <CheckCircle2 className="mx-auto h-8 w-8 text-emerald-brand" />
@@ -771,12 +748,10 @@ export default function AdminModerationPage() {
                         <button
                           type="button"
                           disabled={busyId === d.id}
-                          onClick={() =>
-                            handleDisputeAction(d, "pause_and_approve")
-                          }
+                          onClick={() => handleDisputeAction(d, "pause_and_approve")}
                           className="rounded-xl bg-danger px-3 py-2 text-xs font-bold text-white hover:opacity-90 disabled:opacity-50"
                         >
-                          Pause Unit &amp; Approve Refund
+                          Pause Unit &amp; Extend Pass 24h
                         </button>
                         <button
                           type="button"

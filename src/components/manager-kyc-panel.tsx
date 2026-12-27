@@ -98,21 +98,21 @@ export function ManagerKycPanel({ profile }: ManagerKycPanelProps) {
         ownershipDocPath = path;
       }
 
-      const { error: updateErr } = await supabase
-        .from("profiles")
-        .update({
-          full_name: fullName.trim(),
-          phone_number: phoneNumber.trim(),
-          role: profile.role === "admin" ? "admin" : "manager",
-          kra_pin: kraPin.trim().toUpperCase(),
-          id_doc_url: idDocPath,
-          ownership_doc_url: ownershipDocPath,
-          kyc_status: "pending",
-        })
-        .eq("id", profile.id);
+      const response = await fetch("/api/manager/kyc", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          fullName: fullName.trim(),
+          phoneNumber: phoneNumber.trim(),
+          kraPin: kraPin.trim().toUpperCase(),
+          idDocPath,
+          ownershipDocPath,
+        }),
+      });
+      const result = (await response.json()) as { error?: string };
 
-      if (updateErr) {
-        throw new Error(updateErr.message);
+      if (!response.ok) {
+        throw new Error(result.error || "KYC submission could not be saved.");
       }
 
       setSuccess(

@@ -96,7 +96,7 @@ export async function GET(request: Request) {
   const admin = createAdminClient();
   const { data, error } = await admin.storage
     .from("kyc-documents")
-    .createSignedUrl(cleanPath, 3600);
+    .createSignedUrl(cleanPath, 300);
 
   if (error || !data?.signedUrl) {
     return Response.json(

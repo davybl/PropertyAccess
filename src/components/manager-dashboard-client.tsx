@@ -651,7 +651,8 @@ export function ManagerDashboardClient({
                       lead.viewing_status === "scheduled" ||
                       lead.viewing_status === "viewed" ||
                       lead.viewing_status === "disputed" ||
-                      lead.viewing_status === "refund_approved"
+                      lead.viewing_status === "refund_approved" ||
+                      lead.viewing_status === "pass_extended"
                     }
                     onClick={() =>
                       handleViewingStatusUpdate(lead, "scheduled")
@@ -667,7 +668,8 @@ export function ManagerDashboardClient({
                       busyLeadId === lead.id ||
                       lead.viewing_status === "viewed" ||
                       lead.viewing_status === "disputed" ||
-                      lead.viewing_status === "refund_approved"
+                      lead.viewing_status === "refund_approved" ||
+                      lead.viewing_status === "pass_extended"
                     }
                     onClick={() => handleViewingStatusUpdate(lead, "viewed")}
                     className="inline-flex items-center gap-1 rounded-xl bg-emerald-brand px-3 py-1.5 text-[11px] font-bold text-white hover:bg-emerald-hover disabled:opacity-50"

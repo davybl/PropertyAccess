@@ -1,0 +1,119 @@
+import { authorizeServerRole, isUuid } from "@/lib/server-authorization";
+
+type DisputeAction = "restore_pass" | "dismiss";
+
+export async function POST(request: Request) {
+  let value: unknown;
+  try {
+    value = await request.json();
+  } catch {
+    return Response.json({ ok: false, error: "Invalid JSON request." }, { status: 400 });
+  }
+
+  if (
+    !value ||
+    typeof value !== "object" ||
+    !isUuid((value as Record<string, unknown>).revealId) ||
+    !["restore_pass", "dismiss"].includes(
+      String((value as Record<string, unknown>).action)
+    )
+  ) {
+    return Response.json({ ok: false, error: "Invalid dispute action." }, { status: 400 });
+  }
+
+  const body = value as { revealId: string; action: DisputeAction };
+  const authorization = await authorizeServerRole("admin");
+  if (!authorization.ok) return authorization.response;
+
+  const { data: reveal, error: revealError } = await authorization.admin
+    .from("contact_reveals")
+    .select("id, user_id, viewing_status")
+    .eq("id", body.revealId)
+    .maybeSingle();
+
+  if (revealError) {
+    return Response.json({ ok: false, error: revealError.message }, { status: 500 });
+  }
+  if (!reveal) {
+    return Response.json({ ok: false, error: "Dispute not found." }, { status: 404 });
+  }
+
+  if (body.action === "dismiss") {
+    if (reveal.viewing_status !== "disputed") {
+      return Response.json({ ok: false, error: "Open dispute not found." }, { status: 409 });
+    }
+
+    const { error: updateError } = await authorization.admin
+      .from("contact_reveals")
+      .update({ viewing_status: "resolved" })
+      .eq("id", reveal.id)
+      .eq("viewing_status", "disputed");
+
+    if (updateError) {
+      return Response.json({ ok: false, error: updateError.message }, { status: 500 });
+    }
+
+    return Response.json({ ok: true, outcome: "dismissed" });
+  }
+
+  if (reveal.viewing_status === "disputed") {
+    const { data, error: restoreError } = await authorization.admin.rpc(
+      "restore_dispute_pass",
+      { p_reveal_id: reveal.id }
+    );
+
+    if (restoreError || data?.outcome !== "restored") {
+      console.error("Dispute pass restoration failed.", {
+        revealId: reveal.id,
+        error: restoreError?.message || `Unexpected RPC outcome: ${data?.outcome || "none"}`,
+      });
+      return Response.json(
+        {
+          ok: false,
+          error:
+            restoreError?.message ||
+            "The dispute was already resolved or its pass could not be restored.",
+        },
+        { status: restoreError ? 500 : 409 }
+      );
+    }
+  } else if (reveal.viewing_status !== "pass_extended") {
+    return Response.json({ ok: false, error: "Open dispute not found." }, { status: 409 });
+  }
+
+  const { error: notificationError } = await authorization.admin
+    .from("notifications")
+    .upsert(
+      {
+        user_id: reveal.user_id,
+        type: "dispute_credit",
+        title: "Your pass was extended",
+        message:
+          "Your report was approved. We paused the listing and extended your category pass by 24 hours.",
+        action_url: "/my-unlocks",
+        reference_id: reveal.id,
+        event_key: "pass_extended_24h",
+      },
+      {
+        onConflict: "user_id,type,reference_id,event_key",
+        ignoreDuplicates: true,
+      }
+    );
+
+  if (notificationError) {
+    console.error("Pass was extended but tenant notification failed.", {
+      revealId: reveal.id,
+      userId: reveal.user_id,
+      error: notificationError.message,
+    });
+    return Response.json(
+      {
+        ok: false,
+        error: `Pass extended, but tenant notification failed: ${notificationError.message}`,
+      },
+      { status: 500 }
+    );
+  }
+
+  return Response.json({ ok: true, outcome: "restored" });
+}

@@ -16,11 +16,18 @@ async function NewListingContent() {
     redirect("/login");
   }
 
-  const { data: profile } = await supabase
+  const { data: profile, error: profileError } = await supabase
     .from("profiles")
     .select("full_name, phone_number, role")
     .eq("id", user.id)
     .single();
+
+  if (profileError) {
+    throw new Error(`Manager profile could not be loaded: ${profileError.message}`);
+  }
+  if (!profile || profile.role !== "manager") {
+    redirect("/");
+  }
 
   const { data: buildings } = await supabase
     .from("buildings")

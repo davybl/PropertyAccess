@@ -60,7 +60,8 @@ export async function POST(request: Request) {
 
   if (
     reveal.viewing_status === "disputed" ||
-    reveal.viewing_status === "refund_approved"
+    reveal.viewing_status === "refund_approved" ||
+    reveal.viewing_status === "pass_extended"
   ) {
     return Response.json(
       { ok: false, error: "A disputed viewing cannot be changed by a manager." },

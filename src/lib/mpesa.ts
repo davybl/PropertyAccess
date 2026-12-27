@@ -21,24 +21,66 @@ export function normalizeKenyanPhone(raw: string): string | null {
 }
 
 export function getDarajaBaseUrl(): string {
-  return process.env.DARAJA_ENV === "production"
-    ? "https://api.safaricom.co.ke"
-    : "https://sandbox.safaricom.co.ke";
+  if (process.env.DARAJA_ENV === "production") {
+    return "https://api.safaricom.co.ke";
+  }
+
+  if (process.env.DARAJA_ENV === "sandbox") {
+    return "https://sandbox.safaricom.co.ke";
+  }
+
+  throw new Error('DARAJA_ENV must be set to "production" or "sandbox".');
+}
+
+function getDarajaCallbackUrl(): string {
+  const appUrl = process.env.NEXT_PUBLIC_APP_URL;
+  const callbackSecret = process.env.DARAJA_CALLBACK_SECRET;
+
+  if (!appUrl || !callbackSecret) {
+    throw new Error(
+      "NEXT_PUBLIC_APP_URL and DARAJA_CALLBACK_SECRET must be configured."
+    );
+  }
+
+  let parsedAppUrl: URL;
+  try {
+    parsedAppUrl = new URL(appUrl);
+  } catch {
+    throw new Error("NEXT_PUBLIC_APP_URL must be a valid public HTTPS URL.");
+  }
+  if (
+    parsedAppUrl.protocol !== "https:" ||
+    parsedAppUrl.pathname !== "/" ||
+    parsedAppUrl.search ||
+    parsedAppUrl.hash
+  ) {
+    throw new Error(
+      "NEXT_PUBLIC_APP_URL must be a public HTTPS origin without a path or query."
+    );
+  }
+
+  const callbackUrl = new URL("/api/payments/callback", parsedAppUrl);
+  callbackUrl.searchParams.set("token", callbackSecret);
+  return callbackUrl.toString();
 }
 
 export function generateEatTimestamp(): string {
-  // East Africa Time is always UTC+3 (no daylight saving)
-  const eatDate = new Date(Date.now() + 3 * 60 * 60 * 1000);
-  const pad = (n: number) => String(n).padStart(2, "0");
+  const parts = new Intl.DateTimeFormat("en-GB", {
+    timeZone: "Africa/Nairobi",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+    second: "2-digit",
+    hourCycle: "h23",
+  }).formatToParts(new Date());
+  const part = (type: Intl.DateTimeFormatPartTypes) =>
+    parts.find((entry) => entry.type === type)?.value ?? "";
 
-  return (
-    String(eatDate.getUTCFullYear()) +
-    pad(eatDate.getUTCMonth() + 1) +
-    pad(eatDate.getUTCDate()) +
-    pad(eatDate.getUTCHours()) +
-    pad(eatDate.getUTCMinutes()) +
-    pad(eatDate.getUTCSeconds())
-  );
+  return `${part("year")}${part("month")}${part("day")}${part("hour")}${part(
+    "minute"
+  )}${part("second")}`;
 }
 
 export async function getDarajaAccessToken(): Promise<string> {
@@ -46,7 +88,7 @@ export async function getDarajaAccessToken(): Promise<string> {
   const secret = process.env.DARAJA_CONSUMER_SECRET;
 
   if (!key || !secret) {
-    throw new Error("Daraja Consumer Key or Secret is missing in .env.local");
+    throw new Error("DARAJA_CONSUMER_KEY and DARAJA_CONSUMER_SECRET are required.");
   }
 
   const credentials = Buffer.from(`${key}:${secret}`).toString("base64");
@@ -94,25 +136,30 @@ export interface StkPushResponse {
 export async function initiateDarajaStkPush(
   params: StkPushParams
 ): Promise<StkPushResponse> {
-  const shortCode = process.env.DARAJA_SHORTCODE || "174379";
-  const tillNumber = process.env.DARAJA_TILL_NUMBER || shortCode;
+  const shortCode = process.env.DARAJA_SHORTCODE;
+  const tillNumber = process.env.DARAJA_TILL_NUMBER;
   const passkey = process.env.DARAJA_PASSKEY;
-  const callbackUrl =
-    process.env.DARAJA_CALLBACK_URL ||
-    "https://propertyaccess-ke.netlify.app/api/mpesa/callback";
+  const phoneNumber = normalizeKenyanPhone(params.phoneNumber);
 
-  if (!passkey) {
-    throw new Error("DARAJA_PASSKEY is missing in .env.local");
+  if (!shortCode || !tillNumber || !passkey) {
+    throw new Error(
+      "DARAJA_SHORTCODE, DARAJA_TILL_NUMBER, and DARAJA_PASSKEY are required."
+    );
   }
 
+  if (!/^\d+$/.test(shortCode) || !/^\d+$/.test(tillNumber)) {
+    throw new Error("DARAJA_SHORTCODE and DARAJA_TILL_NUMBER must be numeric.");
+  }
+
+  if (!phoneNumber) {
+    throw new Error("A valid Kenyan M-Pesa phone number is required.");
+  }
+
+  const callbackUrl = getDarajaCallbackUrl();
   const timestamp = generateEatTimestamp();
   const password = Buffer.from(`${shortCode}${passkey}${timestamp}`).toString(
     "base64"
   );
-
-  // Buy Goods Till uses CustomerBuyGoodsOnline (PartyB = Till Number, BusinessShortCode = Store Number)
-  const isBuyGoods =
-    process.env.DARAJA_ENV === "production" && tillNumber !== shortCode;
 
   const accessToken = await getDarajaAccessToken();
   const baseUrl = getDarajaBaseUrl();
@@ -121,13 +168,11 @@ export async function initiateDarajaStkPush(
     BusinessShortCode: shortCode,
     Password: password,
     Timestamp: timestamp,
-    TransactionType: isBuyGoods
-      ? "CustomerBuyGoodsOnline"
-      : "CustomerPayBillOnline",
+    TransactionType: "CustomerBuyGoodsOnline",
     Amount: Math.round(params.amountKes),
-    PartyA: params.phoneNumber,
-    PartyB: isBuyGoods ? tillNumber : shortCode,
-    PhoneNumber: params.phoneNumber,
+    PartyA: phoneNumber,
+    PartyB: tillNumber,
+    PhoneNumber: phoneNumber,
     CallBackURL: callbackUrl,
     AccountReference: params.accountReference.slice(0, 12),
     TransactionDesc: params.transactionDesc.slice(0, 13),

@@ -21,13 +21,18 @@ async function ManagerKycContent() {
     redirect("/login");
   }
 
-  const { data: profileRow } = await supabase
+  const { data: profileRow, error: profileError } = await supabase
     .from("profiles")
     .select(
       "id, full_name, phone_number, role, kyc_status, kyc_notes, kra_pin, id_doc_url, ownership_doc_url"
     )
     .eq("id", user.id)
     .single();
+
+  if (profileError) {
+    throw new Error(`Manager profile could not be loaded: ${profileError.message}`);
+  }
+  if (!profileRow || profileRow.role !== "manager") redirect("/");
 
   const profile: ManagerProfileData = profileRow || {
     id: user.id,
