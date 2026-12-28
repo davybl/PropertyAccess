@@ -83,7 +83,7 @@ export default function LoginPage() {
           propertyaccess<span className="text-emerald-brand">.ke</span>
         </Link>
         <p className="mt-1.5 text-sm text-ink-secondary">
-          Sign in to access your 7-Day Pass or Manager Hub
+          Sign in to access your category pass or Manager Hub
         </p>
       </div>
 

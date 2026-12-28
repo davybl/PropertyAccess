@@ -16,11 +16,11 @@ export const metadata: Metadata = {
   metadataBase: new URL("https://propertyaccess-ke.netlify.app"),
   title: "propertyaccess.ke — Verified Direct-to-Caretaker Homes & Land in Kenya",
   description:
-    "Zero broker fees. Unlock verified Kenyan caretaker contacts with a KES 200 7-Day Category Pass via M-Pesa.",
+    "Zero broker fees. Unlock verified Kenyan caretaker contacts with a configurable category pass via M-Pesa.",
   openGraph: {
     title: "propertyaccess.ke — Verified Direct-to-Caretaker Homes & Land in Kenya",
     description:
-      "Zero broker fees. Unlock verified Kenyan caretaker contacts with a KES 200 7-Day Category Pass via M-Pesa.",
+      "Zero broker fees. Unlock verified Kenyan caretaker contacts with a configurable category pass via M-Pesa.",
     url: "https://propertyaccess-ke.netlify.app",
     siteName: "propertyaccess.ke",
     locale: "en_KE",

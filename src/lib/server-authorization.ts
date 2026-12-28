@@ -22,7 +22,7 @@ export async function authorizeServerRole(role: AuthorizedServerRole) {
 
   const { data: profile, error: profileError } = await supabase
     .from("profiles")
-    .select("role")
+    .select("role, is_suspended")
     .eq("id", user.id)
     .maybeSingle();
 
@@ -32,6 +32,16 @@ export async function authorizeServerRole(role: AuthorizedServerRole) {
       response: Response.json(
         { ok: false, error: "Could not verify account role." },
         { status: 500 }
+      ),
+    };
+  }
+
+  if (profile?.is_suspended) {
+    return {
+      ok: false as const,
+      response: Response.json(
+        { ok: false, error: "This account is suspended." },
+        { status: 403 }
       ),
     };
   }

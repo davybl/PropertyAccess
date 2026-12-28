@@ -1,4 +1,5 @@
 import { authorizeServerRole, isUuid } from "@/lib/server-authorization";
+import { writeAdminAuditLog } from "@/lib/admin-audit";
 
 export async function POST(request: Request) {
   let value: unknown;
@@ -25,7 +26,7 @@ export async function POST(request: Request) {
 
   const { data: manager, error: managerError } = await authorization.admin
     .from("profiles")
-    .select("id, role")
+    .select("id, role, kyc_status, kyc_notes")
     .eq("id", body.managerId)
     .maybeSingle();
 
@@ -52,6 +53,27 @@ export async function POST(request: Request) {
   if (updateError || !updated) {
     return Response.json(
       { ok: false, error: updateError?.message || "KYC decision could not be saved." },
+      { status: 500 }
+    );
+  }
+
+  const auditError = await writeAdminAuditLog(authorization.admin, {
+    actorId: authorization.user.id,
+    action: `kyc_${body.decision}`,
+    entityType: "profile",
+    entityId: body.managerId,
+    oldValue: { kyc_status: manager.kyc_status, kyc_notes: manager.kyc_notes },
+    newValue: {
+      kyc_status: body.decision,
+      kyc_notes:
+        body.decision === "rejected"
+          ? "Document could not be verified. Upload a clearer ID and ownership proof."
+          : null,
+    },
+  });
+  if (auditError) {
+    return Response.json(
+      { ok: false, error: "KYC decision was saved, but audit logging failed." },
       { status: 500 }
     );
   }

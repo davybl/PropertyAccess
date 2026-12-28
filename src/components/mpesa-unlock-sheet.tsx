@@ -60,6 +60,90 @@ export function MpesaUnlockSheet({
   const [unlockedContact, setUnlockedContact] =
     useState<RevealedContactData | null>(null);
   const [copied, setCopied] = useState(false);
+  const [promoInput, setPromoInput] = useState("");
+  const [appliedPromo, setAppliedPromo] = useState<string | null>(null);
+  const [promoError, setPromoError] = useState<string | null>(null);
+  const [quoteLoading, setQuoteLoading] = useState(false);
+  const [priceQuote, setPriceQuote] = useState<{
+    listAmountKes: number;
+    discountAmountKes: number;
+    finalAmountKes: number;
+    durationDays: number;
+  } | null>(null);
+  const [checkoutAmountKes, setCheckoutAmountKes] = useState<number | null>(null);
+  const [checkoutDurationDays, setCheckoutDurationDays] = useState(7);
+
+  const loadPriceQuote = useCallback(
+    async (promoCode: string | null) => {
+      const response = await fetch("/api/pricing/preview", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ category, listingId, promoCode }),
+      });
+      const result = (await response.json()) as {
+        ok?: boolean;
+        list_amount_kes?: number;
+        discount_amount_kes?: number;
+        final_amount_kes?: number;
+        duration_days?: number;
+        error?: string;
+      };
+      if (!response.ok || !result.ok) {
+        throw new Error(result.error || "Could not load checkout pricing.");
+      }
+      setPriceQuote({
+        listAmountKes: Number(result.list_amount_kes),
+        discountAmountKes: Number(result.discount_amount_kes),
+        finalAmountKes: Number(result.final_amount_kes),
+        durationDays: Number(result.duration_days),
+      });
+    },
+    [category, listingId]
+  );
+
+  useEffect(() => {
+    if (!isOpen) return;
+    let active = true;
+    fetch("/api/pricing/preview", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ category, listingId }),
+    })
+      .then(async (response) => {
+        const result = (await response.json()) as {
+          ok?: boolean;
+          list_amount_kes?: number;
+          discount_amount_kes?: number;
+          final_amount_kes?: number;
+          duration_days?: number;
+          error?: string;
+        };
+        if (!response.ok || !result.ok) {
+          throw new Error(result.error || "Could not load checkout pricing.");
+        }
+        if (active) {
+          setPriceQuote({
+            listAmountKes: Number(result.list_amount_kes),
+            discountAmountKes: Number(result.discount_amount_kes),
+            finalAmountKes: Number(result.final_amount_kes),
+            durationDays: Number(result.duration_days),
+          });
+        }
+      })
+      .catch((error: unknown) => {
+        if (active) {
+          setErrorMessage(
+            error instanceof Error ? error.message : "Could not load checkout pricing."
+          );
+        }
+      })
+      .finally(() => {
+        if (active) setQuoteLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [isOpen, category, listingId]);
 
   // Pre-fill phone number from user's profile if saved
   useEffect(() => {
@@ -237,6 +321,7 @@ export function MpesaUnlockSheet({
           listingId,
           category,
           phoneNumber: phoneInput,
+          promoCode: appliedPromo,
         }),
       });
 
@@ -249,15 +334,55 @@ export function MpesaUnlockSheet({
       }
 
       if (data.alreadyHasPass) {
+        setCheckoutDurationDays(priceQuote?.durationDays ?? 7);
+        await finalizeReveal(null);
+        return;
+      }
+      if (data.freePassActivated) {
+        setCheckoutAmountKes(0);
+        setCheckoutDurationDays(
+          Number(data.durationDays) || priceQuote?.durationDays || 7
+        );
         await finalizeReveal(null);
         return;
       }
 
+      setCheckoutAmountKes(Number(data.finalAmountKes));
+      setCheckoutDurationDays(Number(data.durationDays) || priceQuote?.durationDays || 7);
       setTransactionId(data.transactionId);
       setStage("pending");
     } catch {
       setSubmitting(false);
       setErrorMessage("Network error while reaching Safaricom M-Pesa.");
+    }
+  };
+
+  const handleApplyPromo = async () => {
+    const code = promoInput.trim();
+    if (!code) {
+      setAppliedPromo(null);
+      setPromoError(null);
+      setQuoteLoading(true);
+      try {
+        await loadPriceQuote(null);
+      } catch (error) {
+        setPromoError(error instanceof Error ? error.message : "Could not load pricing.");
+      } finally {
+        setQuoteLoading(false);
+      }
+      return;
+    }
+
+    setPromoError(null);
+    setQuoteLoading(true);
+    try {
+      await loadPriceQuote(code);
+      setAppliedPromo(code);
+    } catch (error) {
+      setAppliedPromo(null);
+      setPromoError(error instanceof Error ? error.message : "Promo code is invalid.");
+    } finally {
+      setQuoteLoading(false);
     }
   };
 
@@ -298,11 +423,21 @@ export function MpesaUnlockSheet({
           <form onSubmit={handleSendStk} className="space-y-4">
             <div>
               <h2 className="text-lg font-extrabold text-ink">
-                Activate 7-Day {category.toUpperCase()} Pass
+                Activate{" "}
+                {priceQuote ? `${priceQuote.durationDays}-Day` : "Category"}{" "}
+                {category.toUpperCase()} Pass
               </h2>
               <p className="mt-1 text-xs text-ink-secondary">
-                Pay <strong className="text-ink">KES 200</strong> once to reveal up to{" "}
-                <strong className="text-ink">7 caretaker contacts per day</strong> for 7 days in{" "}
+                {priceQuote ? (
+                  <>
+                    Pay <strong className="text-ink">KES {priceQuote.finalAmountKes.toLocaleString()}</strong>{" "}
+                    once to reveal up to
+                  </>
+                ) : (
+                  "Load current pass pricing to continue. "
+                )}{" "}
+                <strong className="text-ink">7 caretaker contacts per day</strong> for{" "}
+                {priceQuote?.durationDays ?? "the configured"} days in{" "}
                 <span className="capitalize">{category}</span>.
               </p>
             </div>
@@ -324,14 +459,81 @@ export function MpesaUnlockSheet({
               </div>
             </div>
 
+            <div>
+              <label
+                htmlFor="pass-promo-code"
+                className="mb-1.5 block text-xs font-bold text-ink"
+              >
+                Promo code
+              </label>
+              <div className="flex gap-2">
+                <input
+                  id="pass-promo-code"
+                  value={promoInput}
+                  onChange={(event) => {
+                    setPromoInput(event.target.value);
+                    setAppliedPromo(null);
+                    setPromoError(null);
+                    setPriceQuote((current) =>
+                      current
+                        ? {
+                            ...current,
+                            discountAmountKes: 0,
+                            finalAmountKes: current.listAmountKes,
+                          }
+                        : current
+                    );
+                  }}
+                  autoCapitalize="characters"
+                  maxLength={40}
+                  className="min-w-0 flex-1 rounded-xl border border-subtle bg-canvas px-3 py-2.5 text-sm font-semibold uppercase text-ink outline-none focus:border-emerald-brand"
+                />
+                <button
+                  type="button"
+                  disabled={quoteLoading}
+                  onClick={handleApplyPromo}
+                  className="rounded-xl border border-subtle bg-card px-4 py-2 text-xs font-bold text-ink hover:border-emerald-brand disabled:opacity-50"
+                >
+                  {quoteLoading ? "Checking..." : "Apply"}
+                </button>
+              </div>
+              {promoError && (
+                <p role="alert" className="mt-1 text-[11px] font-semibold text-danger">
+                  {promoError}
+                </p>
+              )}
+            </div>
+
             <div className="rounded-xl border border-subtle bg-muted-surface/60 p-3.5 text-xs">
               <div className="flex items-center justify-between font-bold text-ink">
-                <span>7-Day Category Pass</span>
-                <span>KES 200</span>
+                <span>
+                  {priceQuote
+                    ? `${priceQuote.durationDays}-Day Category Pass`
+                    : "Category Pass"}
+                </span>
+                <span>
+                  {priceQuote
+                    ? `KES ${priceQuote.listAmountKes.toLocaleString()}`
+                    : quoteLoading
+                    ? "Loading..."
+                    : "Unavailable"}
+                </span>
               </div>
+              {priceQuote && priceQuote.discountAmountKes > 0 && (
+                <div className="mt-1 flex items-center justify-between text-[11px] text-emerald-brand">
+                  <span>Discount</span>
+                  <span className="font-bold">
+                    −KES {priceQuote.discountAmountKes.toLocaleString()}
+                  </span>
+                </div>
+              )}
               <div className="mt-1 flex items-center justify-between text-[11px] text-emerald-brand">
-                <span>Broker / Viewing Fees</span>
-                <span className="font-bold">KES 0</span>
+                <span>Amount due</span>
+                <span className="font-bold">
+                  {priceQuote
+                    ? `KES ${priceQuote.finalAmountKes.toLocaleString()}`
+                    : "—"}
+                </span>
               </div>
             </div>
 
@@ -344,7 +546,7 @@ export function MpesaUnlockSheet({
 
             <button
               type="submit"
-              disabled={submitting}
+              disabled={submitting || quoteLoading || !priceQuote}
               className="flex w-full items-center justify-center gap-2 rounded-xl bg-emerald-brand py-3.5 text-sm font-extrabold text-white shadow-sm transition hover:bg-emerald-hover disabled:opacity-60"
             >
               {submitting ? (
@@ -355,7 +557,9 @@ export function MpesaUnlockSheet({
               ) : (
                 <>
                   <KeyRound className="h-4 w-4" />
-                  Pay KES 200 via M-Pesa
+                  {priceQuote?.finalAmountKes === 0
+                    ? "Activate Free Pass"
+                    : `Pay KES ${priceQuote?.finalAmountKes.toLocaleString() ?? "—"} via M-Pesa`}
                 </>
               )}
             </button>
@@ -375,7 +579,13 @@ export function MpesaUnlockSheet({
               </h2>
               <p className="mt-1.5 text-xs text-ink-secondary">
                 We sent an STK Push prompt of{" "}
-                <strong className="text-ink">KES 200</strong> to{" "}
+                <strong className="text-ink">
+                  KES{" "}
+                {checkoutAmountKes?.toLocaleString() ??
+                  priceQuote?.finalAmountKes.toLocaleString() ??
+                  "—"}
+                </strong>{" "}
+                to{" "}
                 <span className="font-mono font-bold text-ink">
                   {phoneInput}
                 </span>
@@ -412,7 +622,7 @@ export function MpesaUnlockSheet({
               <CheckCircle2 className="h-7 w-7 shrink-0 text-emerald-brand" />
               <div>
                 <p className="text-xs font-extrabold uppercase tracking-wider text-emerald-brand">
-                  7-Day Pass Activated!
+                  {checkoutDurationDays}-Day Pass Activated!
                 </p>
                 <p className="text-[11px] text-ink-secondary">
                   {receiptNumber

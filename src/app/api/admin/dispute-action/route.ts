@@ -1,4 +1,5 @@
 import { authorizeServerRole, isUuid } from "@/lib/server-authorization";
+import { writeAdminAuditLog } from "@/lib/admin-audit";
 
 type DisputeAction = "restore_pass" | "dismiss";
 
@@ -53,9 +54,25 @@ export async function POST(request: Request) {
       return Response.json({ ok: false, error: updateError.message }, { status: 500 });
     }
 
+    const auditError = await writeAdminAuditLog(authorization.admin, {
+      actorId: authorization.user.id,
+      action: "dispute_dismissed",
+      entityType: "contact_reveal",
+      entityId: reveal.id,
+      oldValue: { viewing_status: reveal.viewing_status },
+      newValue: { viewing_status: "resolved" },
+    });
+    if (auditError) {
+      return Response.json(
+        { ok: false, error: "Dispute was dismissed, but audit logging failed." },
+        { status: 500 }
+      );
+    }
+
     return Response.json({ ok: true, outcome: "dismissed" });
   }
 
+  let restoration: unknown = null;
   if (reveal.viewing_status === "disputed") {
     const { data, error: restoreError } = await authorization.admin.rpc(
       "restore_dispute_pass",
@@ -77,8 +94,25 @@ export async function POST(request: Request) {
         { status: restoreError ? 500 : 409 }
       );
     }
+    restoration = data;
   } else if (reveal.viewing_status !== "pass_extended") {
     return Response.json({ ok: false, error: "Open dispute not found." }, { status: 409 });
+  }
+
+  const auditError = await writeAdminAuditLog(authorization.admin, {
+    actorId: authorization.user.id,
+    action: "dispute_pass_extended",
+    entityType: "contact_reveal",
+    entityId: reveal.id,
+    oldValue: { viewing_status: reveal.viewing_status },
+    newValue: restoration ?? { viewing_status: "pass_extended" },
+    reason: "Business Till does not support automated B2C refunds or reversals.",
+  });
+  if (auditError) {
+    return Response.json(
+      { ok: false, error: "Pass was extended, but audit logging failed." },
+      { status: 500 }
+    );
   }
 
   const { error: notificationError } = await authorization.admin

@@ -17,6 +17,7 @@ import {
 import { createClient } from "@/lib/supabase/client";
 import { clearSessionToken, getSessionToken } from "@/lib/device";
 import { MpesaUnlockSheet } from "@/components/mpesa-unlock-sheet";
+import { usePublicPassPricing } from "@/hooks/use-public-pass-pricing";
 import type { PropertyCategory } from "@/types/property";
 
 export interface RevealedContactData {
@@ -48,6 +49,7 @@ export function CaretakerUnlockCard({
   revealsUsedToday,
 }: CaretakerUnlockCardProps) {
   const router = useRouter();
+  const passPricing = usePublicPassPricing(category);
   const [contact, setContact] = useState<RevealedContactData | null>(
     initialRevealedContact
   );
@@ -66,13 +68,13 @@ export function CaretakerUnlockCard({
       return;
     }
 
-    // Open M-Pesa STK Push bottom sheet if user needs a 7-Day Pass
+    // Open M-Pesa STK Push bottom sheet if user needs a category pass
     if (!hasActiveCategoryPass && !contact) {
       setMpesaSheetOpen(true);
       return;
     }
 
-    // User already has an active 7-Day Pass -> call atomic reveal_listing_contact RPC
+    // User already has an active category pass -> reveal the caretaker contact
     setRevealing(true);
     const supabase = createClient();
     const sessionToken = getSessionToken();
@@ -207,7 +209,7 @@ export function CaretakerUnlockCard({
             </div>
 
             <p className="text-center text-[11px] text-ink-muted">
-              Re-opening this listing is free while your 7-Day Pass is active.
+              Re-opening this listing is free while your category pass is active.
             </p>
           </div>
         ) : (
@@ -232,7 +234,7 @@ export function CaretakerUnlockCard({
             {hasActiveCategoryPass ? (
               <div className="rounded-xl border border-emerald-brand/30 bg-emerald-brand/10 p-3 text-xs text-ink">
                 <p className="font-bold text-emerald-brand">
-                  Your {category.toUpperCase()} 7-Day Pass is active!
+                  Your {category.toUpperCase()} category pass is active!
                 </p>
                 <p className="mt-0.5 text-ink-secondary">
                   Tap below to reveal this caretaker&apos;s number ({remainingToday}/7 reveals left today).
@@ -242,10 +244,17 @@ export function CaretakerUnlockCard({
               <div className="space-y-2 rounded-xl border border-subtle bg-muted-surface/50 p-3.5 text-xs">
                 <div className="flex items-center gap-1.5 font-bold text-ink">
                   <Sparkles className="h-3.5 w-3.5 text-amber-featured" />
-                  <span>KES 200 • 7-Day {category.toUpperCase()} Pass</span>
+                  <span>
+                    {passPricing
+                      ? `KES ${passPricing.amountKes.toLocaleString()} • ${passPricing.durationDays}-Day ${category.toUpperCase()} Pass`
+                      : `${category.toUpperCase()} Pass pricing`}
+                  </span>
                 </div>
                 <ul className="space-y-1 text-[11px] text-ink-secondary">
-                  <li>• Reveal up to 7 caretaker contacts every 24h for 7 days</li>
+                  <li>
+                    • Reveal up to 7 caretaker contacts every 24h
+                    {passPricing ? ` for ${passPricing.durationDays} days` : ""}
+                  </li>
                   <li>• Direct Safaricom M-Pesa STK Push (instant receipt)</li>
                   <li>• 24h refund protection if unit was already taken</li>
                 </ul>
@@ -272,7 +281,9 @@ export function CaretakerUnlockCard({
                 ? "Sign In to Unlock Contact"
                 : hasActiveCategoryPass
                 ? "Reveal Caretaker Contact (1 Quota)"
-                : "Unlock Contact — KES 200 (7-Day Pass)"}
+                : passPricing
+                ? `Unlock Contact — KES ${passPricing.amountKes.toLocaleString()} (${passPricing.durationDays}-Day Pass)`
+                : "View Pass Pricing"}
             </button>
 
             <div className="flex items-center justify-center gap-1.5 text-[11px] text-ink-muted">
@@ -289,12 +300,16 @@ export function CaretakerUnlockCard({
           <div className="mx-auto flex max-w-md items-center justify-between gap-3">
             <div>
               <p className="text-[10px] font-bold uppercase text-ink-muted">
-                {hasActiveCategoryPass ? "7-Day Pass Active" : "7-Day Category Pass"}
+                {hasActiveCategoryPass
+                  ? "Category Pass Active"
+                  : `${passPricing?.durationDays ?? "Category"}-Day Category Pass`}
               </p>
               <p className="text-sm font-extrabold text-ink">
                 {hasActiveCategoryPass
                   ? `${remainingToday}/7 reveals left`
-                  : "KES 200 via M-Pesa"}
+                  : passPricing
+                  ? `KES ${passPricing.amountKes.toLocaleString()} via M-Pesa`
+                  : "Pass pricing"}
               </p>
             </div>
             <button
@@ -308,7 +323,9 @@ export function CaretakerUnlockCard({
                 ? "Unlocking..."
                 : hasActiveCategoryPass
                 ? "Reveal Number"
-                : "Unlock — KES 200"}
+                : passPricing
+                ? `Unlock — KES ${passPricing.amountKes.toLocaleString()}`
+                : "Pass pricing"}
             </button>
           </div>
         </div>
@@ -316,6 +333,7 @@ export function CaretakerUnlockCard({
 
       {/* M-Pesa STK Push Bottom Sheet (code1.html) */}
       <MpesaUnlockSheet
+        key={`${listingId}-${mpesaSheetOpen ? "open" : "closed"}`}
         isOpen={mpesaSheetOpen}
         onClose={() => setMpesaSheetOpen(false)}
         listingId={listingId}

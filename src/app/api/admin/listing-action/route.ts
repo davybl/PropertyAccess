@@ -1,4 +1,5 @@
 import { authorizeServerRole, isUuid } from "@/lib/server-authorization";
+import { writeAdminAuditLog } from "@/lib/admin-audit";
 
 type ListingAction = "toggle_featured" | "toggle_3d" | "toggle_status";
 
@@ -55,6 +56,25 @@ export async function POST(request: Request) {
   if (updateError || !updated) {
     return Response.json(
       { ok: false, error: updateError?.message || "Listing update failed." },
+      { status: 500 }
+    );
+  }
+
+  const auditError = await writeAdminAuditLog(authorization.admin, {
+    actorId: authorization.user.id,
+    action: body.action,
+    entityType: "listing",
+    entityId: listing.id,
+    oldValue: {
+      status: listing.status,
+      is_featured: listing.is_featured,
+      has_3d_tour: listing.has_3d_tour,
+    },
+    newValue: updated,
+  });
+  if (auditError) {
+    return Response.json(
+      { ok: false, error: "Listing was updated, but audit logging failed." },
       { status: 500 }
     );
   }

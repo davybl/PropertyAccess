@@ -13,15 +13,15 @@ export default function RefundPolicyPage() {
           </h1>
           <p className="mt-2 text-xs text-ink-muted">Effective 28 November 2026</p>
           <p className="mt-4 text-sm leading-relaxed text-ink-secondary">
-            This policy covers the KES 200 7-Day Category Pass used to reveal
-            caretaker contact details on propertyaccess.ke.
+            This policy covers Category Pass purchases used to reveal caretaker
+            contact details on propertyaccess.ke.
           </p>
         </header>
 
         <section className="rounded-2xl border border-subtle bg-card p-5 sm:p-7">
           <h2 className="text-base font-extrabold text-ink">What the pass includes</h2>
           <p className="mt-2 text-sm leading-relaxed text-ink-secondary">
-            Each pass is valid for seven days in the selected category and
+            Each pass is valid for the duration shown at checkout in the selected category and
             allows up to seven unique contact reveals per day. Passes are
             personal, non-transferable, and cannot be shared between accounts.
             Re-opening a contact already revealed by your account does not use

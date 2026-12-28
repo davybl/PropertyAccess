@@ -112,7 +112,7 @@ export function MyUnlocksClient({
             My Passes &amp; Unlocks
           </h1>
           <p className="mt-0.5 text-xs text-ink-secondary">
-            7-Day Category Pass • Up to 7 unique caretaker reveals every 24h
+            Category Pass • Up to 7 unique caretaker reveals every 24h
           </p>
         </div>
 
@@ -133,10 +133,10 @@ export function MyUnlocksClient({
         </div>
       )}
 
-      {/* Active 7-Day Category Passes */}
+      {/* Active category passes */}
       <section className="space-y-3">
         <h2 className="text-xs font-extrabold uppercase tracking-wider text-ink-secondary">
-          Active 7-Day Category Passes ({activePasses.length})
+          Active Category Passes ({activePasses.length})
         </h2>
 
         {activePasses.length === 0 ? (
@@ -147,7 +147,7 @@ export function MyUnlocksClient({
               </div>
               <div>
                 <h3 className="text-sm font-bold text-ink">
-                  No active 7-Day Pass
+                  No active category pass
                 </h3>
                 <p className="mt-1 text-xs text-ink-secondary">
                   Open any listing and pay via M-Pesa STK Push to unlock up to 7 caretaker contacts per day for 7 full days in that category.
@@ -172,8 +172,8 @@ export function MyUnlocksClient({
                 <div className="flex items-center gap-3">
                   <ShieldCheck className="h-6 w-6 text-emerald-brand" />
                   <div>
-                    <p className="text-xs font-extrabold uppercase tracking-wider text-emerald-brand">
-                      {pass.category} 7-Day Pass
+                      <p className="text-xs font-extrabold uppercase tracking-wider text-emerald-brand">
+                        {pass.category} Pass
                     </p>
                     <p className="mt-0.5 text-xs text-ink-secondary">
                       Re-viewing unlocked contacts is free

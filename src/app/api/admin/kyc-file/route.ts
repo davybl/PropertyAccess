@@ -1,5 +1,4 @@
-import { createAdminClient } from "@/lib/supabase/admin";
-import { createClient } from "@/lib/supabase/server";
+import { authorizeServerRole } from "@/lib/server-authorization";
 
 function getKycObjectPath(rawPath: string, supabaseUrl: string): string | null {
   let path = rawPath.trim();
@@ -50,25 +49,8 @@ function getKycObjectPath(rawPath: string, supabaseUrl: string): string | null {
 }
 
 export async function GET(request: Request) {
-  const supabase = await createClient();
-  const {
-    data: { user },
-    error: authError,
-  } = await supabase.auth.getUser();
-
-  if (authError || !user) {
-    return Response.json({ ok: false, error: "Authentication required." }, { status: 401 });
-  }
-
-  const { data: profile, error: profileError } = await supabase
-    .from("profiles")
-    .select("role")
-    .eq("id", user.id)
-    .maybeSingle();
-
-  if (profileError || profile?.role !== "admin") {
-    return Response.json({ ok: false, error: "Admin access required." }, { status: 403 });
-  }
+  const authorization = await authorizeServerRole("admin");
+  if (!authorization.ok) return authorization.response;
 
   const rawPath = new URL(request.url).searchParams.get("path");
   const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
@@ -93,8 +75,7 @@ export async function GET(request: Request) {
     );
   }
 
-  const admin = createAdminClient();
-  const { data, error } = await admin.storage
+  const { data, error } = await authorization.admin.storage
     .from("kyc-documents")
     .createSignedUrl(cleanPath, 300);
 

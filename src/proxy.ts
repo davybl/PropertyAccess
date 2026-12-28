@@ -38,6 +38,38 @@ export async function proxy(request: NextRequest) {
   } = await supabase.auth.getUser();
 
   const path = request.nextUrl.pathname;
+  if (user) {
+    const { data: profile, error: profileError } = await supabase
+      .from("profiles")
+      .select("is_suspended")
+      .eq("id", user.id)
+      .maybeSingle();
+
+    if (profileError) {
+      console.error("Could not verify account suspension status.", {
+        userId: user.id,
+        error: profileError.message,
+      });
+      if (path.startsWith("/api/")) {
+        return NextResponse.json(
+          { ok: false, error: "Could not verify account status." },
+          { status: 500 }
+        );
+      }
+    } else if (profile?.is_suspended) {
+      if (path.startsWith("/api/")) {
+        return NextResponse.json(
+          { ok: false, error: "This account is suspended." },
+          { status: 403 }
+        );
+      }
+      const url = request.nextUrl.clone();
+      url.pathname = "/login";
+      url.searchParams.set("error", "account-suspended");
+      return NextResponse.redirect(url);
+    }
+  }
+
   if (
     !user &&
     (path.startsWith("/manager") ||

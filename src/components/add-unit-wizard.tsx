@@ -874,7 +874,7 @@ export function AddUnitWizard({
               </h1>
               <p className="text-xs text-ink-secondary">
                 Protected behind Row-Level Security—revealed only to verified
-                7-Day Pass holders.
+                Category Pass holders.
               </p>
             </div>
 

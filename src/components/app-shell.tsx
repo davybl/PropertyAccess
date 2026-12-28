@@ -17,6 +17,7 @@ import { NotificationBell } from "@/components/notification-bell";
 import { LegalLinks } from "@/components/legal-links";
 import { createClient } from "@/lib/supabase/client";
 import { clearSessionToken } from "@/lib/device";
+import { usePublicPassPricing } from "@/hooks/use-public-pass-pricing";
 import type { ActivePassSummary } from "@/types/property";
 
 interface AppShellProps {
@@ -36,6 +37,7 @@ export function AppShell({
 }: AppShellProps) {
   const pathname = usePathname();
   const router = useRouter();
+  const passPricing = usePublicPassPricing();
   const remainingToday = Math.max(0, 7 - revealsUsedToday);
 
   const handleSignOut = async () => {
@@ -103,7 +105,7 @@ export function AppShell({
             })}
           </nav>
 
-          {/* Right Controls: 7-Day Pass Pill + Theme Switcher + Sign Out */}
+          {/* Right Controls: Pass Pill + Theme Switcher + Sign Out */}
           <div className="flex items-center gap-2">
             {activePasses.length > 0 ? (
               <Link
@@ -121,7 +123,12 @@ export function AppShell({
                 className="hidden items-center gap-1 rounded-full border border-subtle bg-card px-3 py-1.5 text-[11px] font-semibold text-ink-secondary hover:border-emerald-brand sm:inline-flex"
               >
                 <KeyRound className="h-3 w-3 text-emerald-brand" />
-                <span>7-Day Pass: KES 200</span>
+                <span>
+                  {passPricing ? `${passPricing.durationDays}-Day Pass: ` : "Pass: "}
+                  {passPricing
+                    ? `KES ${passPricing.amountKes.toLocaleString()}`
+                    : "See pricing"}
+                </span>
               </Link>
             )}
 

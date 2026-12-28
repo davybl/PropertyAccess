@@ -20,6 +20,10 @@ import {
 } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
 import { AppShell } from "@/components/app-shell";
+import {
+  AdminPhase2TabContent,
+  type Phase2AdminTab,
+} from "@/components/admin-phase2-tabs";
 
 type PendingManager = {
   id: string;
@@ -104,7 +108,7 @@ export default function AdminModerationPage() {
   const [userEmail, setUserEmail] = useState<string | null>(null);
   const [authorized, setAuthorized] = useState(false);
   const [activeTab, setActiveTab] = useState<
-    "kyc" | "listings" | "disputes" | "reports"
+    "kyc" | "listings" | "disputes" | "reports" | Phase2AdminTab
   >("kyc");
   const [managers, setManagers] = useState<PendingManager[]>([]);
   const [listings, setListings] = useState<AdminListing[]>([]);
@@ -119,6 +123,10 @@ export default function AdminModerationPage() {
   const [busyId, setBusyId] = useState<string | null>(null);
   const [documentBusy, setDocumentBusy] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
+  const [listingSearch, setListingSearch] = useState("");
+  const [listingQuery, setListingQuery] = useState("");
+  const [listingPage, setListingPage] = useState(1);
+  const [listingTotal, setListingTotal] = useState(0);
 
   useEffect(() => {
     const loadControlRoom = async () => {
@@ -148,7 +156,7 @@ export default function AdminModerationPage() {
 
       setAuthorized(true);
 
-      const [pendingRes, listingsRes, disputesRes, reportsRes] = await Promise.all([
+      const [pendingRes, disputesRes, reportsRes] = await Promise.all([
         supabase
           .from("profiles")
           .select(
@@ -156,13 +164,6 @@ export default function AdminModerationPage() {
           )
           .eq("role", "manager")
           .eq("kyc_status", "pending"),
-        supabase
-          .from("listings")
-          .select(
-            "id, title, unit_tag, category, price_kes, neighborhood, county, status, is_featured, has_3d_tour"
-          )
-          .order("created_at", { ascending: false })
-          .limit(40),
         supabase
           .from("contact_reveals")
           .select(
@@ -208,13 +209,11 @@ export default function AdminModerationPage() {
 
       const loadError =
         pendingRes.error ||
-        listingsRes.error ||
         disputesRes.error ||
         reportsRes.error;
       if (loadError) setActionError(loadError.message);
 
       setManagers((pendingRes.data as PendingManager[]) || []);
-      setListings((listingsRes.data as AdminListing[]) || []);
 
       const normalizedDisputes: DisputedReveal[] = (
         disputesRes.data || []
@@ -256,6 +255,42 @@ export default function AdminModerationPage() {
 
     loadControlRoom();
   }, [router]);
+
+  useEffect(() => {
+    if (!authorized) return;
+    const params = new URLSearchParams({
+      page: String(listingPage),
+      pageSize: "40",
+      q: listingQuery,
+    });
+    let active = true;
+    fetch(`/api/admin/listings?${params}`, { cache: "no-store" })
+      .then(async (response) => {
+        const result = (await response.json()) as {
+          ok?: boolean;
+          listings?: AdminListing[];
+          total?: number;
+          error?: string;
+        };
+        if (!response.ok || !result.ok) {
+          throw new Error(result.error || "Could not load listings.");
+        }
+        if (active) {
+          setListings(result.listings ?? []);
+          setListingTotal(result.total ?? 0);
+        }
+      })
+      .catch((error: unknown) => {
+        if (active) {
+          setActionError(
+            error instanceof Error ? error.message : "Could not load listings."
+          );
+        }
+      });
+    return () => {
+      active = false;
+    };
+  }, [authorized, listingPage, listingQuery]);
 
   const openPrivateDoc = async (path: string | null, title: string) => {
     if (!path) return;
@@ -535,6 +570,26 @@ export default function AdminModerationPage() {
             <FileSearch className="h-3.5 w-3.5" />
             Listing Reports ({reports.length})
           </button>
+          {([
+            ["pricing", "Pricing & Commissions"],
+            ["promos", "Discounts & Promos"],
+            ["users", "Users & Support"],
+            ["captures", "360° Capture Queue"],
+            ["audit", "Audit Log & Revenue"],
+          ] as const).map(([tab, label]) => (
+            <button
+              key={tab}
+              type="button"
+              onClick={() => setActiveTab(tab)}
+              className={`inline-flex shrink-0 items-center rounded-xl px-3.5 py-2 text-xs font-bold transition ${
+                activeTab === tab
+                  ? "bg-emerald-brand text-white"
+                  : "border border-subtle bg-card text-ink-secondary hover:text-ink"
+              }`}
+            >
+              {label}
+            </button>
+          ))}
         </div>
 
         {/* TAB 1: MANAGER KYC QUEUE */}
@@ -621,6 +676,27 @@ export default function AdminModerationPage() {
         {/* TAB 2: LISTINGS, FEATURED BOOSTS & 360° BADGES */}
         {activeTab === "listings" && (
           <div className="space-y-3">
+            <form
+              className="flex gap-2"
+              onSubmit={(event) => {
+                event.preventDefault();
+                setListingPage(1);
+                setListingQuery(listingSearch.trim());
+              }}
+            >
+              <input
+                value={listingSearch}
+                onChange={(event) => setListingSearch(event.target.value)}
+                placeholder="Search listing titles"
+                className="min-w-0 flex-1 rounded-xl border border-subtle bg-canvas px-3 py-2 text-xs text-ink outline-none focus:border-emerald-brand"
+              />
+              <button
+                type="submit"
+                className="rounded-xl bg-emerald-brand px-4 py-2 text-xs font-bold text-white"
+              >
+                Search
+              </button>
+            </form>
             {listings.map((item) => (
               <div
                 key={item.id}
@@ -703,6 +779,27 @@ export default function AdminModerationPage() {
                 </div>
               </div>
             ))}
+            <div className="flex items-center justify-between text-xs">
+              <button
+                type="button"
+                disabled={listingPage <= 1}
+                onClick={() => setListingPage((page) => page - 1)}
+                className="rounded-lg border border-subtle px-3 py-1.5 disabled:opacity-40"
+              >
+                Previous
+              </button>
+              <span>
+                Page {listingPage} of {Math.max(1, Math.ceil(listingTotal / 40))} · {listingTotal} listings
+              </span>
+              <button
+                type="button"
+                disabled={listingPage >= Math.ceil(listingTotal / 40)}
+                onClick={() => setListingPage((page) => page + 1)}
+                className="rounded-lg border border-subtle px-3 py-1.5 disabled:opacity-40"
+              >
+                Next
+              </button>
+            </div>
           </div>
         )}
 
@@ -806,6 +903,12 @@ export default function AdminModerationPage() {
                         <p className="mt-2 whitespace-pre-wrap text-xs text-ink">
                           {report.details}
                         </p>
+                      )}
+
+                      {(
+                        ["pricing", "promos", "users", "captures", "audit"] as Phase2AdminTab[]
+                      ).includes(activeTab as Phase2AdminTab) && (
+                        <AdminPhase2TabContent tab={activeTab as Phase2AdminTab} />
                       )}
                     </div>
 

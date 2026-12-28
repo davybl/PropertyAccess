@@ -2,44 +2,75 @@ import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { initiateDarajaStkPush, normalizeKenyanPhone } from "@/lib/mpesa";
+import { isUuid } from "@/lib/server-authorization";
 import type { PropertyCategory } from "@/types/property";
 
-const VALID_CATEGORIES: PropertyCategory[] = [
-  "rent",
-  "buy",
-  "land",
-  "auction",
-];
+const VALID_CATEGORIES: PropertyCategory[] = ["rent", "buy", "land", "auction"];
+
+interface CheckoutResult {
+  outcome:
+    | "already_has_pass"
+    | "rate_limited"
+    | "invalid_listing"
+    | "invalid_promo"
+    | "pricing_unavailable"
+    | "free"
+    | "created";
+  error?: string;
+  transaction_id?: string;
+  final_amount_kes?: number;
+  duration_days?: number;
+}
 
 export async function POST(request: Request) {
   try {
     const supabase = await createClient();
     const {
       data: { user },
+      error: authError,
     } = await supabase.auth.getUser();
 
-    if (!user) {
+    if (authError || !user) {
       return NextResponse.json(
         { ok: false, error: "Please sign in before paying." },
         { status: 401 }
       );
     }
 
-    const body = (await request.json()) as {
-      listingId?: string;
-      category?: string;
-      phoneNumber?: string;
+    let body: {
+      listingId?: unknown;
+      category?: unknown;
+      phoneNumber?: unknown;
+      promoCode?: unknown;
     };
-
-    const category = body.category as PropertyCategory;
-    if (!category || !VALID_CATEGORIES.includes(category)) {
+    try {
+      body = await request.json();
+    } catch {
       return NextResponse.json(
-        { ok: false, error: "Invalid property category." },
+        { ok: false, error: "Invalid JSON request." },
         { status: 400 }
       );
     }
 
-    const normalizedPhone = normalizeKenyanPhone(body.phoneNumber || "");
+    if (
+      !body ||
+      typeof body !== "object" ||
+      typeof body.category !== "string" ||
+      !VALID_CATEGORIES.includes(body.category as PropertyCategory) ||
+      (body.listingId !== undefined && body.listingId !== null && !isUuid(body.listingId)) ||
+      (body.phoneNumber !== undefined && typeof body.phoneNumber !== "string") ||
+      (body.promoCode !== undefined && typeof body.promoCode !== "string")
+    ) {
+      return NextResponse.json(
+        { ok: false, error: "Invalid checkout request." },
+        { status: 400 }
+      );
+    }
+
+    const category = body.category as PropertyCategory;
+    const normalizedPhone = normalizeKenyanPhone(
+      typeof body.phoneNumber === "string" ? body.phoneNumber : ""
+    );
     if (!normalizedPhone) {
       return NextResponse.json(
         {
@@ -51,46 +82,37 @@ export async function POST(request: Request) {
       );
     }
 
-    // Prevent accidental double-payment if user already holds an active 7-day pass
-    const { data: existingPass, error: passCheckError } = await supabase
-      .from("category_passes")
-      .select("id")
-      .eq("user_id", user.id)
-      .eq("category", category)
-      .gt("expires_at", new Date().toISOString())
-      .limit(1)
-      .maybeSingle();
-
-    if (passCheckError) {
-      return NextResponse.json(
-        { ok: false, error: `Could not verify existing pass: ${passCheckError.message}` },
-        { status: 500 }
-      );
-    }
-
-    if (existingPass) {
-      return NextResponse.json({
-        ok: true,
-        alreadyHasPass: true,
-      });
-    }
-
     const admin = createAdminClient();
-    const cutoff = new Date(Date.now() - 5 * 60 * 1000).toISOString();
-    const { count, error: rateLimitError } = await admin
-      .from("mpesa_transactions")
-      .select("id", { count: "exact", head: true })
-      .eq("user_id", user.id)
-      .gte("created_at", cutoff);
+    const { data, error } = await admin.rpc("create_category_pass_checkout", {
+      p_user_id: user.id,
+      p_listing_id: typeof body.listingId === "string" ? body.listingId : null,
+      p_category: category,
+      p_phone_number: normalizedPhone,
+      p_promo_code:
+        typeof body.promoCode === "string" && body.promoCode.trim()
+          ? body.promoCode.trim()
+          : null,
+    });
 
-    if (rateLimitError) {
+    if (error) {
+      console.error("Could not create priced checkout.", {
+        userId: user.id,
+        error: error.message,
+      });
       return NextResponse.json(
-        { ok: false, error: `Could not verify payment request limit: ${rateLimitError.message}` },
+        { ok: false, error: "Could not create payment request." },
         { status: 500 }
       );
     }
 
-    if ((count ?? 0) >= 3) {
+    const checkout = data as CheckoutResult | null;
+    if (!checkout) {
+      return NextResponse.json(
+        { ok: false, error: "Checkout did not return a result." },
+        { status: 500 }
+      );
+    }
+    if (checkout.outcome === "rate_limited") {
       return NextResponse.json(
         {
           ok: false,
@@ -99,35 +121,47 @@ export async function POST(request: Request) {
         { status: 429, headers: { "Retry-After": "300" } }
       );
     }
-
-    const { data: txRow, error: insertError } = await admin
-      .from("mpesa_transactions")
-      .insert({
-        user_id: user.id,
-        listing_id: body.listingId || null,
-        category,
-        phone_number: normalizedPhone,
-        amount_kes: 200,
-        status: "initiating",
-      })
-      .select("id")
-      .single();
-
-    if (insertError || !txRow) {
+    if (checkout.outcome === "already_has_pass") {
+      return NextResponse.json({ ok: true, alreadyHasPass: true });
+    }
+    if (checkout.outcome === "invalid_listing") {
       return NextResponse.json(
-        {
-          ok: false,
-          error: insertError?.message || "Failed to record pending payment.",
-        },
+        { ok: false, error: "Listing is unavailable." },
+        { status: 404 }
+      );
+    }
+    if (checkout.outcome === "invalid_promo") {
+      return NextResponse.json(
+        { ok: false, error: checkout.error || "Promo code is invalid." },
+        { status: 400 }
+      );
+    }
+    if (checkout.outcome === "pricing_unavailable") {
+      return NextResponse.json(
+        { ok: false, error: checkout.error || "Pass pricing is temporarily unavailable." },
+        { status: 503 }
+      );
+    }
+    if (!checkout.transaction_id || checkout.final_amount_kes === undefined) {
+      return NextResponse.json(
+        { ok: false, error: "Checkout could not be recorded." },
         { status: 500 }
       );
+    }
+    if (checkout.outcome === "free") {
+      return NextResponse.json({
+        ok: true,
+        freePassActivated: true,
+        transactionId: checkout.transaction_id,
+        durationDays: checkout.duration_days,
+      });
     }
 
     let darajaRes;
     try {
       darajaRes = await initiateDarajaStkPush({
         phoneNumber: normalizedPhone,
-        amountKes: 200,
+        amountKes: checkout.final_amount_kes,
         accountReference: `PA-${category.toUpperCase()}`,
         transactionDesc: `${category} Pass`,
       });
@@ -137,12 +171,18 @@ export async function POST(request: Request) {
       const { error: updateError } = await admin
         .from("mpesa_transactions")
         .update({ status: "failed", result_desc: message })
-        .eq("id", txRow.id);
+        .eq("id", checkout.transaction_id)
+        .eq("status", "initiating");
+      const { error: releaseError } = await admin.rpc(
+        "release_category_pass_promo",
+        { p_transaction_id: checkout.transaction_id }
+      );
 
-      if (updateError) {
-        console.error("CRITICAL: Failed to mark rejected STK request as failed.", {
-          transactionId: txRow.id,
-          error: updateError.message,
+      if (updateError || releaseError) {
+        console.error("CRITICAL: Failed to clean up rejected STK checkout.", {
+          transactionId: checkout.transaction_id,
+          updateError: updateError?.message,
+          releaseError: releaseError?.message,
         });
       }
 
@@ -156,14 +196,14 @@ export async function POST(request: Request) {
         merchant_request_id: darajaRes.MerchantRequestID,
         status: "pending",
       })
-      .eq("id", txRow.id)
+      .eq("id", checkout.transaction_id)
       .eq("status", "initiating")
       .select("id")
       .maybeSingle();
 
     if (saveError || !savedTransaction) {
       console.error("CRITICAL: STK Push succeeded but transaction IDs were not saved.", {
-        transactionId: txRow.id,
+        transactionId: checkout.transaction_id,
         checkoutRequestId: darajaRes.CheckoutRequestID,
         merchantRequestId: darajaRes.MerchantRequestID,
         error: saveError?.message || "The initiating transaction was not updated.",
@@ -173,7 +213,7 @@ export async function POST(request: Request) {
           ok: false,
           error:
             "M-Pesa prompt was sent, but payment tracking could not be saved. Contact support with transaction reference " +
-            txRow.id,
+            checkout.transaction_id,
         },
         { status: 500 }
       );
@@ -181,8 +221,10 @@ export async function POST(request: Request) {
 
     return NextResponse.json({
       ok: true,
-      transactionId: txRow.id,
+      transactionId: checkout.transaction_id,
       checkoutRequestId: darajaRes.CheckoutRequestID,
+      finalAmountKes: checkout.final_amount_kes,
+      durationDays: checkout.duration_days,
       customerMessage:
         darajaRes.CustomerMessage ||
         "M-Pesa prompt sent. Enter your PIN on your phone.",

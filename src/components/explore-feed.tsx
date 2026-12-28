@@ -3,6 +3,7 @@
 import { useMemo, useState } from "react";
 import { Building2, Gavel, Home, Landmark, Search, Sparkles } from "lucide-react";
 import { PropertyCard } from "@/components/property-card";
+import { usePublicPassPricing } from "@/hooks/use-public-pass-pricing";
 import { ALL_NEIGHBORHOODS, KENYA_LOCATIONS } from "@/data/kenya-locations";
 import type { ListingItem, PropertyCategory } from "@/types/property";
 
@@ -33,6 +34,7 @@ export function ExploreFeed({
   const [selectedCity, setSelectedCity] = useState("All Cities");
   const [selectedArea, setSelectedArea] = useState<string>("All Areas");
   const [searchQuery, setSearchQuery] = useState("");
+  const passPricing = usePublicPassPricing(selectedCategory);
 
   const availableNeighborhoods =
     selectedCity === "All Cities"
@@ -98,7 +100,10 @@ export function ExploreFeed({
               Direct Caretaker Listings
             </h1>
             <p className="mt-0.5 text-xs text-ink-secondary">
-              Verified landlords &amp; caretakers only • KES 200 unlocks 7 days of contacts
+              Verified landlords &amp; caretakers only •{" "}
+              {passPricing
+                ? `KES ${passPricing.amountKes.toLocaleString()} unlocks ${passPricing.durationDays} days of contacts`
+                : "Pass pricing available at checkout"}
             </p>
           </div>
 

@@ -1,4 +1,5 @@
 import { authorizeServerRole, isUuid } from "@/lib/server-authorization";
+import { writeAdminAuditLog } from "@/lib/admin-audit";
 
 type ReportAction = "review" | "dismiss" | "archive";
 
@@ -39,13 +40,45 @@ export async function POST(request: Request) {
   }
 
   if (body.action === "archive") {
-    const { error: listingError } = await authorization.admin
+    const { data: listing, error: listingReadError } = await authorization.admin
+      .from("listings")
+      .select("id, status")
+      .eq("id", report.listing_id)
+      .maybeSingle();
+    if (listingReadError || !listing) {
+      return Response.json(
+        { ok: false, error: listingReadError?.message || "Listing not found." },
+        { status: listingReadError ? 500 : 404 }
+      );
+    }
+
+    const { data: archived, error: listingError } = await authorization.admin
       .from("listings")
       .update({ status: "archived" })
-      .eq("id", report.listing_id);
+      .eq("id", report.listing_id)
+      .select("id")
+      .maybeSingle();
 
-    if (listingError) {
-      return Response.json({ ok: false, error: listingError.message }, { status: 500 });
+    if (listingError || !archived) {
+      return Response.json(
+        { ok: false, error: listingError?.message || "Listing could not be archived." },
+        { status: 500 }
+      );
+    }
+
+    const auditError = await writeAdminAuditLog(authorization.admin, {
+      actorId: authorization.user.id,
+      action: "listing_archived_from_report",
+      entityType: "listing",
+      entityId: report.listing_id,
+      oldValue: { status: listing.status },
+      newValue: { status: "archived" },
+    });
+    if (auditError) {
+      return Response.json(
+        { ok: false, error: "Listing was archived, but audit logging failed." },
+        { status: 500 }
+      );
     }
   }
 
@@ -72,6 +105,24 @@ export async function POST(request: Request) {
             ? "Listing was archived, but its report status could not be updated."
             : "Listing report update failed."),
       },
+      { status: 500 }
+    );
+  }
+
+  const auditError = await writeAdminAuditLog(authorization.admin, {
+    actorId: authorization.user.id,
+    action: `listing_report_${body.action}`,
+    entityType: "listing_report",
+    entityId: report.id,
+    oldValue: { status: report.status, listing_id: report.listing_id },
+    newValue: {
+      status: nextStatus,
+      listing_status: body.action === "archive" ? "archived" : undefined,
+    },
+  });
+  if (auditError) {
+    return Response.json(
+      { ok: false, error: "Report action was saved, but audit logging failed." },
       { status: 500 }
     );
   }

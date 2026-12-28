@@ -102,7 +102,7 @@ async function SavedContent() {
               Saved Properties
             </h1>
             <p className="mt-0.5 text-xs text-ink-secondary">
-              Shortlist homes and plots before activating your 7-Day Pass
+              Shortlist homes and plots before activating a category pass
             </p>
           </div>
           <span className="inline-flex items-center gap-1.5 rounded-full border border-subtle bg-card px-3 py-1 text-xs font-bold text-ink">

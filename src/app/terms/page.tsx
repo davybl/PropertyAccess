@@ -46,8 +46,9 @@ export default function TermsPage() {
         <section className="rounded-2xl border border-subtle bg-card p-5 sm:p-7">
           <h2 className="text-base font-extrabold text-ink">Passes and contact access</h2>
           <p className="mt-2 text-sm leading-relaxed text-ink-secondary">
-            A KES 200 Category Pass is valid for seven days and permits up to
-            seven unique contact reveals per day in its category. Passes are
+            The price and duration for a Category Pass are shown at checkout.
+            Each pass permits up to seven unique contact reveals per day in
+            its category. Passes are
             personal, non-transferable, and cannot be shared or resold. The
             Refund Policy explains the limited credit or replacement remedy for
             qualifying inaccurate listings.
