@@ -7,6 +7,22 @@ import type { PropertyCategory } from "@/types/property";
 
 const VALID_CATEGORIES: PropertyCategory[] = ["rent", "buy", "land", "auction"];
 
+function invalidCheckout(
+  fieldErrors: Record<string, string[]> = {},
+  formErrors: string[] = []
+) {
+  const flattened = { formErrors, fieldErrors };
+  console.warn("Invalid M-Pesa checkout payload.", { validation: flattened });
+  const message =
+    Object.values(fieldErrors).flat()[0] ??
+    formErrors[0] ??
+    "Checkout request is invalid.";
+  return NextResponse.json(
+    { ok: false, error: message, validationErrors: flattened },
+    { status: 400 }
+  );
+}
+
 interface CheckoutResult {
   outcome:
     | "already_has_pass"
@@ -37,61 +53,80 @@ export async function POST(request: Request) {
       );
     }
 
-    let body: {
-      listingId?: unknown;
-      category?: unknown;
-      phoneNumber?: unknown;
-      promoCode?: unknown;
-    };
+    let payload: unknown;
     try {
-      body = await request.json();
+      payload = await request.json();
     } catch {
-      return NextResponse.json(
-        { ok: false, error: "Invalid JSON request." },
-        { status: 400 }
-      );
+      return invalidCheckout({}, ["Request body must be valid JSON."]);
     }
 
-    if (
-      !body ||
-      typeof body !== "object" ||
-      typeof body.category !== "string" ||
-      !VALID_CATEGORIES.includes(body.category as PropertyCategory) ||
-      (body.listingId !== undefined && body.listingId !== null && !isUuid(body.listingId)) ||
-      (body.phoneNumber !== undefined && typeof body.phoneNumber !== "string") ||
-      (body.promoCode !== undefined && typeof body.promoCode !== "string")
-    ) {
-      return NextResponse.json(
-        { ok: false, error: "Invalid checkout request." },
-        { status: 400 }
-      );
+    if (!payload || typeof payload !== "object" || Array.isArray(payload)) {
+      return invalidCheckout({}, ["Request body must be a JSON object."]);
     }
 
-    const category = body.category as PropertyCategory;
-    const normalizedPhone = normalizeKenyanPhone(
-      typeof body.phoneNumber === "string" ? body.phoneNumber : ""
-    );
+    const body = payload as Record<string, unknown>;
+    const fieldErrors: Record<string, string[]> = {};
+    const addFieldError = (field: string, message: string) => {
+      fieldErrors[field] = [...(fieldErrors[field] ?? []), message];
+    };
+
+    const categoryValue =
+      typeof body.category === "string" ? body.category.trim().toLowerCase() : "";
+    const category = VALID_CATEGORIES.find((value) => value === categoryValue);
+    if (!category) {
+      addFieldError("category", "Choose a valid pass category.");
+    }
+
+    let listingId: string | null = null;
+    if (body.listingId !== undefined && body.listingId !== null) {
+      if (typeof body.listingId === "string" && body.listingId.trim() === "") {
+        listingId = null;
+      } else if (
+        typeof body.listingId === "string" &&
+        isUuid(body.listingId.trim())
+      ) {
+        listingId = body.listingId.trim();
+      } else {
+        addFieldError("listingId", "The selected listing reference is invalid.");
+      }
+    }
+
+    const rawPhone =
+      typeof body.phoneNumber === "string" ? body.phoneNumber : "";
+    if (body.phoneNumber !== undefined && typeof body.phoneNumber !== "string") {
+      addFieldError("phoneNumber", "Enter the phone number as text.");
+    }
+    const normalizedPhone = normalizeKenyanPhone(rawPhone);
     if (!normalizedPhone) {
-      return NextResponse.json(
-        {
-          ok: false,
-          error:
-            "Enter a valid Kenyan Safaricom/M-Pesa number (e.g., 0711431522).",
-        },
-        { status: 400 }
+      addFieldError(
+        "phoneNumber",
+        "Enter a valid Kenyan mobile number, such as 0711431522."
       );
+    }
+
+    let promoCode: string | null = null;
+    if (body.promoCode !== undefined && body.promoCode !== null) {
+      if (typeof body.promoCode === "string") {
+        promoCode = body.promoCode.trim() || null;
+      } else {
+        addFieldError("promoCode", "Promo code must be text or blank.");
+      }
+    }
+
+    if (Object.keys(fieldErrors).length > 0) {
+      return invalidCheckout(fieldErrors);
+    }
+    if (!category || !normalizedPhone) {
+      return invalidCheckout({}, ["Checkout details could not be validated."]);
     }
 
     const admin = createAdminClient();
     const { data, error } = await admin.rpc("create_category_pass_checkout", {
       p_user_id: user.id,
-      p_listing_id: typeof body.listingId === "string" ? body.listingId : null,
+      p_listing_id: listingId,
       p_category: category,
       p_phone_number: normalizedPhone,
-      p_promo_code:
-        typeof body.promoCode === "string" && body.promoCode.trim()
-          ? body.promoCode.trim()
-          : null,
+      p_promo_code: promoCode,
     });
 
     if (error) {

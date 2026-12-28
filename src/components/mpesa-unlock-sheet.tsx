@@ -321,7 +321,7 @@ export function MpesaUnlockSheet({
           listingId,
           category,
           phoneNumber: phoneInput,
-          promoCode: appliedPromo,
+          promoCode: appliedPromo ?? "",
         }),
       });
 

@@ -102,6 +102,7 @@ function panelClass() {
 
 export function AdminPhase2TabContent({ tab }: Props) {
   const [loading, setLoading] = useState(true);
+  const [loadedTab, setLoadedTab] = useState<Phase2AdminTab | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [rules, setRules] = useState<PricingRule[]>([]);
@@ -201,6 +202,7 @@ export function AdminPhase2TabContent({ tab }: Props) {
             setSummary(summaryData.summary);
           }
         }
+        if (active) setError(null);
       } catch (loadError) {
         if (active) {
           setError(
@@ -208,7 +210,10 @@ export function AdminPhase2TabContent({ tab }: Props) {
           );
         }
       } finally {
-        if (active) setLoading(false);
+        if (active) {
+          setLoadedTab(tab);
+          setLoading(false);
+        }
       }
     };
     void load();
@@ -434,6 +439,7 @@ export function AdminPhase2TabContent({ tab }: Props) {
   };
 
   const pageCount = Math.max(1, Math.ceil(userTotal / 30));
+  const tabLoading = loading || loadedTab !== tab;
 
   return (
     <section className="space-y-4">
@@ -447,7 +453,7 @@ export function AdminPhase2TabContent({ tab }: Props) {
           {notice}
         </p>
       )}
-      {loading && <p className="text-xs text-ink-secondary">Loading control-room data...</p>}
+      {tabLoading && <p className="text-xs text-ink-secondary">Loading control-room data...</p>}
 
       {tab === "pricing" && (
         <>
@@ -500,6 +506,11 @@ export function AdminPhase2TabContent({ tab }: Props) {
             </div>
           </form>
           <div className="space-y-2">
+            {rules.length === 0 && !tabLoading && !error && (
+              <div className={panelClass()}>
+                <p className="text-xs text-ink-secondary">No pricing rules configured yet.</p>
+              </div>
+            )}
             {rules.map((rule) => (
               <article key={rule.id} className={`${panelClass()} flex flex-wrap items-center justify-between gap-3`}>
                 <div>
@@ -565,6 +576,11 @@ export function AdminPhase2TabContent({ tab }: Props) {
             </div>
           </form>
           <div className="space-y-2">
+            {promos.length === 0 && !tabLoading && !error && (
+              <div className={panelClass()}>
+                <p className="text-xs text-ink-secondary">No promo codes created yet.</p>
+              </div>
+            )}
             {promos.map((promo) => (
               <article key={promo.id} className={`${panelClass()} flex flex-wrap items-center justify-between gap-3`}>
                 <div>
@@ -604,6 +620,11 @@ export function AdminPhase2TabContent({ tab }: Props) {
             <input min="1" max="365" type="number" className={inputClass()} value={extendDays} onChange={(event) => setExtendDays(event.target.value)} />
           </label>
           <div className="space-y-2">
+            {users.length === 0 && !tabLoading && !error && (
+              <div className={panelClass()}>
+                <p className="text-xs text-ink-secondary">No users matched this search.</p>
+              </div>
+            )}
             {users.map((user) => (
               <article key={user.id} className={`${panelClass()} space-y-3`}>
                 <div>
@@ -633,7 +654,7 @@ export function AdminPhase2TabContent({ tab }: Props) {
 
       {tab === "captures" && (
         <div className="space-y-2">
-          {captures.length === 0 && !loading && <div className={panelClass()}><p className="text-xs text-ink-secondary">No 360° capture requests.</p></div>}
+          {captures.length === 0 && !tabLoading && !error && <div className={panelClass()}><p className="text-xs text-ink-secondary">No 360° capture requests.</p></div>}
           {captures.map((capture) => (
             <article key={capture.id} className={`${panelClass()} flex flex-wrap items-center justify-between gap-3`}>
               <div>
@@ -679,6 +700,11 @@ export function AdminPhase2TabContent({ tab }: Props) {
             <a href="/api/admin/audit-logs?format=csv" className="rounded-xl border border-subtle px-4 py-2 text-xs font-bold">Export CSV</a>
           </form>
           <div className="space-y-2">
+            {logs.length === 0 && !tabLoading && !error && (
+              <div className={panelClass()}>
+                <p className="text-xs text-ink-secondary">No audit log entries match this filter.</p>
+              </div>
+            )}
             {logs.map((log) => (
               <article key={log.id} className={panelClass()}>
                 <div className="flex flex-wrap justify-between gap-2">

@@ -518,11 +518,12 @@ export default function AdminModerationPage() {
         )}
 
         {/* Control-room navigation */}
-        <div className="flex gap-2 overflow-x-auto pb-1">
+        <div className="-mx-4 min-w-0 overflow-hidden sm:mx-0">
+          <div className="flex snap-x snap-mandatory gap-2 overflow-x-auto overscroll-x-contain px-4 pb-2 scroll-px-4 sm:px-0">
           <button
             type="button"
             onClick={() => setActiveTab("kyc")}
-            className={`inline-flex shrink-0 items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-bold transition ${
+            className={`inline-flex shrink-0 snap-start items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-bold transition ${
               activeTab === "kyc"
                 ? "bg-emerald-brand text-white"
                 : "border border-subtle bg-card text-ink-secondary hover:text-ink"
@@ -535,7 +536,7 @@ export default function AdminModerationPage() {
           <button
             type="button"
             onClick={() => setActiveTab("listings")}
-            className={`inline-flex shrink-0 items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-bold transition ${
+            className={`inline-flex shrink-0 snap-start items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-bold transition ${
               activeTab === "listings"
                 ? "bg-emerald-brand text-white"
                 : "border border-subtle bg-card text-ink-secondary hover:text-ink"
@@ -548,7 +549,7 @@ export default function AdminModerationPage() {
           <button
             type="button"
             onClick={() => setActiveTab("disputes")}
-            className={`inline-flex shrink-0 items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-bold transition ${
+            className={`inline-flex shrink-0 snap-start items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-bold transition ${
               activeTab === "disputes"
                 ? "bg-emerald-brand text-white"
                 : "border border-subtle bg-card text-ink-secondary hover:text-ink"
@@ -561,7 +562,7 @@ export default function AdminModerationPage() {
           <button
             type="button"
             onClick={() => setActiveTab("reports")}
-            className={`inline-flex shrink-0 items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-bold transition ${
+            className={`inline-flex shrink-0 snap-start items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-bold transition ${
               activeTab === "reports"
                 ? "bg-emerald-brand text-white"
                 : "border border-subtle bg-card text-ink-secondary hover:text-ink"
@@ -581,7 +582,7 @@ export default function AdminModerationPage() {
               key={tab}
               type="button"
               onClick={() => setActiveTab(tab)}
-              className={`inline-flex shrink-0 items-center rounded-xl px-3.5 py-2 text-xs font-bold transition ${
+              className={`inline-flex shrink-0 snap-start items-center rounded-xl px-3.5 py-2 text-xs font-bold transition ${
                 activeTab === tab
                   ? "bg-emerald-brand text-white"
                   : "border border-subtle bg-card text-ink-secondary hover:text-ink"
@@ -590,6 +591,7 @@ export default function AdminModerationPage() {
               {label}
             </button>
           ))}
+          </div>
         </div>
 
         {/* TAB 1: MANAGER KYC QUEUE */}
@@ -905,11 +907,6 @@ export default function AdminModerationPage() {
                         </p>
                       )}
 
-                      {(
-                        ["pricing", "promos", "users", "captures", "audit"] as Phase2AdminTab[]
-                      ).includes(activeTab as Phase2AdminTab) && (
-                        <AdminPhase2TabContent tab={activeTab as Phase2AdminTab} />
-                      )}
                     </div>
 
                     <div className="flex flex-wrap gap-2">
@@ -952,6 +949,11 @@ export default function AdminModerationPage() {
               ))
             )}
           </section>
+        )}
+        {(
+          ["pricing", "promos", "users", "captures", "audit"] as Phase2AdminTab[]
+        ).includes(activeTab as Phase2AdminTab) && (
+          <AdminPhase2TabContent tab={activeTab as Phase2AdminTab} />
         )}
       </div>
 
