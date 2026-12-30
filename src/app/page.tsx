@@ -5,6 +5,10 @@ import { AppShell } from "@/components/app-shell";
 import { ExploreFeed } from "@/components/explore-feed";
 import type { ActivePassSummary, ListingItem } from "@/types/property";
 
+function getTwentyFourHoursAgo() {
+  return new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString();
+}
+
 async function ExploreContent() {
   await connection();
   const supabase = await createClient();
@@ -55,9 +59,7 @@ async function ExploreContent() {
   let revealsUsedToday = 0;
 
   if (user) {
-    const twentyFourHoursAgo = new Date(
-      Date.now() - 24 * 60 * 60 * 1000
-    ).toISOString();
+    const twentyFourHoursAgo = getTwentyFourHoursAgo();
 
     const [profileRes, savedRes, passesRes, revealsRes] = await Promise.all([
       supabase.from("profiles").select("role").eq("id", user.id).single(),

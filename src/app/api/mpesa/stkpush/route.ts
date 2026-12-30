@@ -30,12 +30,21 @@ interface CheckoutResult {
     | "invalid_listing"
     | "invalid_promo"
     | "pricing_unavailable"
+    | "invalid_tier"
+    | "invalid_phone"
     | "free"
     | "created";
   error?: string;
   transaction_id?: string;
   final_amount_kes?: number;
   duration_days?: number;
+  tier?: "lite" | "portfolio" | "agency";
+}
+
+type ManagerSubscriptionTier = "lite" | "portfolio" | "agency";
+
+function isManagerSubscriptionTier(value: unknown): value is ManagerSubscriptionTier {
+  return value === "lite" || value === "portfolio" || value === "agency";
 }
 
 export async function POST(request: Request) {
@@ -70,10 +79,24 @@ export async function POST(request: Request) {
       fieldErrors[field] = [...(fieldErrors[field] ?? []), message];
     };
 
+    const checkoutTypeValue = body.checkoutType ?? "pass";
+    if (checkoutTypeValue !== "pass" && checkoutTypeValue !== "manager_subscription") {
+      addFieldError("checkoutType", "Choose a valid checkout type.");
+    }
+    const checkoutType =
+      checkoutTypeValue === "manager_subscription"
+        ? "manager_subscription"
+        : "pass";
+    const tier = body.tier;
+    const subscriptionTier = isManagerSubscriptionTier(tier) ? tier : null;
+    if (checkoutType === "manager_subscription" && !subscriptionTier) {
+      addFieldError("tier", "Choose a valid manager subscription plan.");
+    }
+
     const categoryValue =
       typeof body.category === "string" ? body.category.trim().toLowerCase() : "";
     const category = VALID_CATEGORIES.find((value) => value === categoryValue);
-    if (!category) {
+    if (checkoutType === "pass" && !category) {
       addFieldError("category", "Choose a valid pass category.");
     }
 
@@ -116,18 +139,34 @@ export async function POST(request: Request) {
     if (Object.keys(fieldErrors).length > 0) {
       return invalidCheckout(fieldErrors);
     }
-    if (!category || !normalizedPhone) {
+    if (!normalizedPhone || (checkoutType === "pass" && !category)) {
       return invalidCheckout({}, ["Checkout details could not be validated."]);
     }
 
     const admin = createAdminClient();
-    const { data, error } = await admin.rpc("create_category_pass_checkout", {
-      p_user_id: user.id,
-      p_listing_id: listingId,
-      p_category: category,
-      p_phone_number: normalizedPhone,
-      p_promo_code: promoCode,
-    });
+    const checkoutRequest =
+      checkoutType === "manager_subscription"
+        ? subscriptionTier
+          ? admin.rpc("create_manager_subscription_checkout", {
+            p_manager_id: user.id,
+            p_tier: subscriptionTier,
+            p_phone_number: normalizedPhone,
+            p_promo_code: promoCode,
+          })
+          : null
+        : category
+          ? admin.rpc("create_category_pass_checkout", {
+            p_user_id: user.id,
+            p_listing_id: listingId,
+            p_category: category,
+            p_phone_number: normalizedPhone,
+            p_promo_code: promoCode,
+          })
+          : null;
+    if (!checkoutRequest) {
+      return invalidCheckout({}, ["Checkout details could not be validated."]);
+    }
+    const { data, error } = await checkoutRequest;
 
     if (error) {
       console.error("Could not create priced checkout.", {
@@ -177,6 +216,18 @@ export async function POST(request: Request) {
         { status: 503 }
       );
     }
+    if (checkout.outcome === "invalid_tier" || checkout.outcome === "invalid_phone") {
+      return NextResponse.json(
+        {
+          ok: false,
+          error:
+            checkout.outcome === "invalid_tier"
+              ? "Choose a valid manager subscription plan."
+              : "Enter a valid Kenyan mobile number.",
+        },
+        { status: 400 }
+      );
+    }
     if (!checkout.transaction_id || checkout.final_amount_kes === undefined) {
       return NextResponse.json(
         { ok: false, error: "Checkout could not be recorded." },
@@ -184,6 +235,14 @@ export async function POST(request: Request) {
       );
     }
     if (checkout.outcome === "free") {
+      if (checkoutType === "manager_subscription") {
+        return NextResponse.json({
+          ok: true,
+          subscriptionActivated: true,
+          transactionId: checkout.transaction_id,
+          tier: checkout.tier ?? subscriptionTier,
+        });
+      }
       return NextResponse.json({
         ok: true,
         freePassActivated: true,
@@ -197,8 +256,14 @@ export async function POST(request: Request) {
       darajaRes = await initiateDarajaStkPush({
         phoneNumber: normalizedPhone,
         amountKes: checkout.final_amount_kes,
-        accountReference: `PA-${category.toUpperCase()}`,
-        transactionDesc: `${category} Pass`,
+        accountReference:
+          checkoutType === "manager_subscription"
+            ? `PA-MGR-${String(tier).toUpperCase()}`
+            : `PA-${(category ?? "rent").toUpperCase()}`,
+        transactionDesc:
+          checkoutType === "manager_subscription"
+            ? `Manager ${String(tier)} subscription`
+            : `${category} Pass`,
       });
     } catch (error) {
       const message =

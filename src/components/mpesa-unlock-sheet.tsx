@@ -401,7 +401,7 @@ export function MpesaUnlockSheet({
 
   return createPortal(
     <div className="fixed inset-0 z-100 flex items-end justify-center bg-slate-950/75 backdrop-blur-sm sm:items-center sm:p-4">
-      <div className="max-h-[85dvh] w-full max-w-md overflow-y-auto rounded-t-[28px] border border-subtle bg-card p-6 pb-8 shadow-2xl sm:rounded-[28px] sm:pb-6">
+      <div className="mx-auto max-h-[85dvh] w-full max-w-[calc(100vw-1rem)] overflow-y-auto rounded-t-[28px] border border-subtle bg-card p-6 pb-8 shadow-2xl sm:max-w-md sm:rounded-[28px] sm:pb-6">
         {/* Top Badge + Close Button */}
         <div className="mb-4 flex items-center justify-between">
           <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-brand/15 px-3 py-1 text-[11px] font-extrabold uppercase tracking-wider text-emerald-brand">

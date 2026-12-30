@@ -19,7 +19,6 @@ import {
   Sparkles,
   Users,
 } from "lucide-react";
-import { createClient } from "@/lib/supabase/client";
 import {
   ManagerKycPanel,
   type ManagerProfileData,
@@ -88,6 +87,7 @@ export function ManagerDashboardClient({
   const [busyListingId, setBusyListingId] = useState<string | null>(null);
   const [busyLeadId, setBusyLeadId] = useState<string | null>(null);
   const [leadError, setLeadError] = useState<string | null>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
 
   // Quick Add Building state
   const [showBuildingForm, setShowBuildingForm] = useState(false);
@@ -112,58 +112,63 @@ export function ManagerDashboardClient({
     if (nextVacant === listing.vacant_units) return;
 
     setBusyListingId(listing.id);
-    const supabase = createClient();
-
-    const nextStatus =
-      nextVacant === 0
-        ? "occupied"
-        : listing.status === "occupied"
-        ? "active"
-        : listing.status;
-
-    const { error } = await supabase
-      .from("listings")
-      .update({
-        vacant_units: nextVacant,
-        status: nextStatus,
-        updated_at: new Date().toISOString(),
-      })
-      .eq("id", listing.id);
-
-    setBusyListingId(null);
-
-    if (!error) {
+    setActionError(null);
+    try {
+      const response = await fetch("/api/manager/workspace", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: "update_listing_vacancy",
+          listingId: listing.id,
+          vacantUnits: nextVacant,
+        }),
+      });
+      const result = (await response.json()) as {
+        error?: string;
+        listing?: { status: string; vacant_units: number };
+      };
+      if (!response.ok || !result.listing) {
+        throw new Error(result.error || "Could not update unit availability.");
+      }
       setListings((prev) =>
         prev.map((row) =>
           row.id === listing.id
-            ? { ...row, vacant_units: nextVacant, status: nextStatus }
+            ? {
+                ...row,
+                vacant_units: result.listing!.vacant_units,
+                status: result.listing!.status,
+              }
             : row
         )
       );
+    } catch (error) {
+      setActionError(error instanceof Error ? error.message : "Could not update unit availability.");
+    } finally {
+      setBusyListingId(null);
     }
   };
 
   const handleToggleStatus = async (listing: ManagerListingRow) => {
     const nextStatus = listing.status === "active" ? "paused" : "active";
     setBusyListingId(listing.id);
-    const supabase = createClient();
-
-    const { error } = await supabase
-      .from("listings")
-      .update({
-        status: nextStatus,
-        updated_at: new Date().toISOString(),
-      })
-      .eq("id", listing.id);
-
-    setBusyListingId(null);
-
-    if (!error) {
+    setActionError(null);
+    try {
+      const response = await fetch("/api/manager/workspace", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "update_listing_status", listingId: listing.id }),
+      });
+      const result = (await response.json()) as { error?: string };
+      if (!response.ok) throw new Error(result.error || "Could not update listing status.");
       setListings((prev) =>
         prev.map((row) =>
           row.id === listing.id ? { ...row, status: nextStatus } : row
         )
       );
+    } catch (error) {
+      setActionError(error instanceof Error ? error.message : "Could not update listing status.");
+    } finally {
+      setBusyListingId(null);
     }
   };
 
@@ -208,33 +213,38 @@ export function ManagerDashboardClient({
     if (!bName.trim() || !bNeighborhood.trim()) return;
 
     setSavingBuilding(true);
-    const supabase = createClient();
-
-    const { data, error } = await supabase
-      .from("buildings")
-      .insert({
-        manager_id: profile.id,
-        name: bName.trim(),
-        building_code: bCode.trim().toUpperCase() || null,
-        county: bCounty.trim(),
-        neighborhood: bNeighborhood.trim(),
-        landmark: bLandmark.trim() || null,
-      })
-      .select(
-        "id, building_code, name, county, neighborhood, landmark, is_verified"
-      )
-      .single();
-
-    setSavingBuilding(false);
-
-    if (!error && data) {
-      setBuildings((prev) => [data, ...prev]);
+    setActionError(null);
+    try {
+      const response = await fetch("/api/manager/workspace", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: "create_building",
+          name: bName,
+          buildingCode: bCode,
+          county: bCounty,
+          neighborhood: bNeighborhood,
+          landmark: bLandmark,
+        }),
+      });
+      const result = (await response.json()) as {
+        error?: string;
+        building?: ManagerBuildingRow;
+      };
+      if (!response.ok || !result.building) {
+        throw new Error(result.error || "Could not create building.");
+      }
+      setBuildings((prev) => [result.building!, ...prev]);
       setBName("");
       setBCode("");
       setBNeighborhood("");
       setBLandmark("");
       setShowBuildingForm(false);
       router.refresh();
+    } catch (error) {
+      setActionError(error instanceof Error ? error.message : "Could not create building.");
+    } finally {
+      setSavingBuilding(false);
     }
   };
 
@@ -245,6 +255,11 @@ export function ManagerDashboardClient({
   return (
     <div className="mx-auto max-w-5xl space-y-6 px-4 py-6 pb-28 md:pb-12">
       {/* Header Bar */}
+      {actionError && (
+        <p role="alert" className="rounded-xl border border-red-500/30 bg-red-500/10 px-4 py-3 text-xs text-red-300">
+          {actionError}
+        </p>
+      )}
       <div className="flex flex-wrap items-center justify-between gap-4">
         <div>
           <div className="flex items-center gap-2">

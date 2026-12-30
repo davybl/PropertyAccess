@@ -121,15 +121,35 @@ export async function POST(request: Request) {
 
   try {
     const admin = createAdminClient();
-    const { data, error } = await admin.rpc("complete_mpesa_transaction", {
-      p_checkout_request_id: checkoutRequestId,
-      p_merchant_request_id: merchantRequestId,
-      p_receipt: receiptNumber,
-      p_amount_kes: amountKes,
-      p_result_code: resultCode,
-      p_result_desc: callback.ResultDesc ?? null,
-      p_pass_duration_days: 7,
-    });
+    const { data: transaction, error: transactionError } = await admin
+      .from("mpesa_transactions")
+      .select("id, checkout_type")
+      .eq("checkout_request_id", checkoutRequestId)
+      .maybeSingle();
+    if (transactionError) {
+      throw new Error(`Could not identify callback transaction: ${transactionError.message}`);
+    }
+
+    const { data, error } =
+      transaction?.checkout_type === "manager_subscription"
+        ? await admin.rpc("complete_manager_subscription_transaction", {
+            p_transaction_id: transaction.id,
+            p_checkout_request_id: checkoutRequestId,
+            p_merchant_request_id: merchantRequestId,
+            p_receipt: receiptNumber,
+            p_amount_kes: amountKes,
+            p_result_code: resultCode,
+            p_result_desc: callback.ResultDesc ?? null,
+          })
+        : await admin.rpc("complete_mpesa_transaction", {
+            p_checkout_request_id: checkoutRequestId,
+            p_merchant_request_id: merchantRequestId,
+            p_receipt: receiptNumber,
+            p_amount_kes: amountKes,
+            p_result_code: resultCode,
+            p_result_desc: callback.ResultDesc ?? null,
+            p_pass_duration_days: 7,
+          });
 
     if (error) {
       throw new Error(`complete_mpesa_transaction RPC failed: ${error.message}`);

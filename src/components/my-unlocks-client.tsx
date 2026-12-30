@@ -104,7 +104,7 @@ export function MyUnlocksClient({
   };
 
   return (
-    <div className="space-y-6">
+    <div className="min-w-0 space-y-6">
       {/* Header + Daily Quota Meter */}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>

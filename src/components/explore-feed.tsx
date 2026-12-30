@@ -91,7 +91,7 @@ export function ExploreFeed({
   );
 
   return (
-    <div className="space-y-6">
+    <div className="min-w-0 space-y-6">
       {/* Hero Search + Category Switcher */}
       <section className="rounded-2xl border border-subtle bg-card p-4 sm:p-5">
         <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-center">

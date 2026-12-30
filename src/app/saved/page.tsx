@@ -8,6 +8,10 @@ import { AppShell } from "@/components/app-shell";
 import { PropertyCard } from "@/components/property-card";
 import type { ActivePassSummary, ListingItem } from "@/types/property";
 
+function getTwentyFourHoursAgo() {
+  return new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString();
+}
+
 async function SavedContent() {
   await connection();
   const supabase = await createClient();
@@ -20,9 +24,7 @@ async function SavedContent() {
     redirect("/login");
   }
 
-  const twentyFourHoursAgo = new Date(
-    Date.now() - 24 * 60 * 60 * 1000
-  ).toISOString();
+  const twentyFourHoursAgo = getTwentyFourHoursAgo();
 
   const [profileRes, savedRes, passesRes, revealsRes] = await Promise.all([
     supabase.from("profiles").select("role").eq("id", user.id).single(),
@@ -95,7 +97,7 @@ async function SavedContent() {
       activePasses={(passesRes.data as ActivePassSummary[]) || []}
       revealsUsedToday={revealsRes.count ?? 0}
     >
-      <div className="space-y-5">
+      <div className="min-w-0 space-y-5">
         <div className="flex items-center justify-between">
           <div>
             <h1 className="text-xl font-extrabold tracking-tight sm:text-2xl">

@@ -1,5 +1,4 @@
-import { createAdminClient } from "@/lib/supabase/admin";
-import { createClient } from "@/lib/supabase/server";
+import { authorizeServerRole } from "@/lib/server-authorization";
 
 export async function POST(request: Request) {
   let value: unknown;
@@ -21,25 +20,10 @@ export async function POST(request: Request) {
     return Response.json({ ok: false, error: "Invalid viewing update." }, { status: 400 });
   }
 
-  const supabase = await createClient();
-  const {
-    data: { user },
-    error: authError,
-  } = await supabase.auth.getUser();
-  if (authError || !user) {
-    return Response.json({ ok: false, error: "Authentication required." }, { status: 401 });
-  }
-
-  const { data: profile, error: profileError } = await supabase
-    .from("profiles")
-    .select("role")
-    .eq("id", user.id)
-    .maybeSingle();
-  if (profileError || profile?.role !== "manager") {
-    return Response.json({ ok: false, error: "Manager access required." }, { status: 403 });
-  }
-
-  const admin = createAdminClient();
+  const authorization = await authorizeServerRole("manager");
+  if (!authorization.ok) return authorization.response;
+  const user = authorization.user;
+  const admin = authorization.admin;
   const { data: reveal, error: revealError } = await admin
     .from("contact_reveals")
     .select("id, user_id, listing_id, viewing_status")

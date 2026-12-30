@@ -28,7 +28,7 @@ export async function POST(request: Request) {
 
   const { data: reveal, error: revealError } = await authorization.admin
     .from("contact_reveals")
-    .select("id, user_id, viewing_status")
+    .select("id, user_id, listing_id, viewing_status")
     .eq("id", body.revealId)
     .maybeSingle();
 
@@ -97,6 +97,59 @@ export async function POST(request: Request) {
     restoration = data;
   } else if (reveal.viewing_status !== "pass_extended") {
     return Response.json({ ok: false, error: "Open dispute not found." }, { status: 409 });
+  }
+
+  if (reveal.listing_id) {
+    const { data: listing, error: listingError } = await authorization.admin
+      .from("listings")
+      .select("id, status")
+      .eq("id", reveal.listing_id)
+      .maybeSingle();
+    if (listingError || !listing) {
+      console.error("Could not load disputed listing for pause.", {
+        revealId: reveal.id,
+        listingId: reveal.listing_id,
+        error: listingError?.message || "Listing not found.",
+      });
+      return Response.json(
+        { ok: false, error: listingError?.message || "Disputed listing not found." },
+        { status: listingError ? 500 : 404 }
+      );
+    }
+
+    if (listing.status !== "paused") {
+      const { error: pauseError } = await authorization.admin
+        .from("listings")
+        .update({ status: "paused", updated_at: new Date().toISOString() })
+        .eq("id", listing.id);
+      if (pauseError) {
+        console.error("Pass was restored but disputed listing could not be paused.", {
+          revealId: reveal.id,
+          listingId: listing.id,
+          error: pauseError.message,
+        });
+        return Response.json(
+          { ok: false, error: "Pass was restored, but the disputed listing could not be paused." },
+          { status: 500 }
+        );
+      }
+
+      const listingAuditError = await writeAdminAuditLog(authorization.admin, {
+        actorId: authorization.user.id,
+        action: "dispute_listing_paused",
+        entityType: "listing",
+        entityId: listing.id,
+        oldValue: { status: listing.status },
+        newValue: { status: "paused", revealId: reveal.id },
+        reason: "Listing paused after approving a 24-hour dispute.",
+      });
+      if (listingAuditError) {
+        return Response.json(
+          { ok: false, error: "Listing was paused, but audit logging failed." },
+          { status: 500 }
+        );
+      }
+    }
   }
 
   const auditError = await writeAdminAuditLog(authorization.admin, {

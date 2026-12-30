@@ -9,6 +9,10 @@ import {
 } from "@/components/my-unlocks-client";
 import type { ActivePassSummary } from "@/types/property";
 
+function getTwentyFourHoursAgo() {
+  return new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString();
+}
+
 async function MyUnlocksContent() {
   await connection();
   const supabase = await createClient();
@@ -22,9 +26,7 @@ async function MyUnlocksContent() {
   }
 
   const nowIso = new Date().toISOString();
-  const twentyFourHoursAgo = new Date(
-    Date.now() - 24 * 60 * 60 * 1000
-  ).toISOString();
+  const twentyFourHoursAgo = getTwentyFourHoursAgo();
 
   const [profileRes, passesRes, dailyCountRes, revealsRes] = await Promise.all([
     supabase.from("profiles").select("role").eq("id", user.id).single(),

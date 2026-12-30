@@ -56,6 +56,10 @@ interface ListingDetailRow {
   listing_media: ListingMediaItem[];
 }
 
+function getTwentyFourHoursAgo() {
+  return new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString();
+}
+
 async function ListingDetailContent({
   params,
 }: {
@@ -125,9 +129,7 @@ async function ListingDetailContent({
 
   if (user) {
     const nowIso = new Date().toISOString();
-    const twentyFourHoursAgo = new Date(
-      Date.now() - 24 * 60 * 60 * 1000
-    ).toISOString();
+    const twentyFourHoursAgo = getTwentyFourHoursAgo();
 
     const [profileRes, passesRes, dailyRes, existingRevealRes] =
       await Promise.all([
@@ -227,9 +229,9 @@ async function ListingDetailContent({
         </div>
 
         {/* 65 / 35 Desktop Bento Grid (code4.html) + Mobile Stack (code5.html) */}
-        <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
+        <div className="grid min-w-0 grid-cols-1 gap-6 lg:grid-cols-12">
           {/* LEFT COLUMN (65% -> 8 cols): Media Viewer, Specs, Deposit Breakdown & Amenities */}
-          <div className="space-y-5 lg:col-span-8">
+          <div className="min-w-0 space-y-5 lg:col-span-8">
             <ListingMediaViewer
               title={listing.title}
               archetype={listing.archetype}

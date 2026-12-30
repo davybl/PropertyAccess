@@ -13,6 +13,14 @@ const RULE_KEYS = new Set([
   "vendor_commission_default",
   "vendor_commission_furniture",
   "vendor_commission_moving",
+  "manager_lite_monthly",
+  "manager_portfolio_monthly",
+  "manager_agency_monthly",
+]);
+const MANAGER_SUBSCRIPTION_KEYS = new Set([
+  "manager_lite_monthly",
+  "manager_portfolio_monthly",
+  "manager_agency_monthly",
 ]);
 
 function validRule(value: Record<string, unknown>) {
@@ -20,6 +28,8 @@ function validRule(value: Record<string, unknown>) {
     typeof value.rule_key === "string" &&
     RULE_KEYS.has(value.rule_key) &&
     (value.rule_type === "fixed_kes" || value.rule_type === "percentage") &&
+    (!MANAGER_SUBSCRIPTION_KEYS.has(String(value.rule_key)) ||
+      (value.rule_type === "fixed_kes" && value.duration_days === 30)) &&
     typeof value.value === "number" &&
     Number.isFinite(value.value) &&
     value.value >= 0 &&

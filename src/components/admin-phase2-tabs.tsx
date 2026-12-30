@@ -297,7 +297,11 @@ export function AdminPhase2TabContent({ tab }: Props) {
       rule_key: ruleKey,
       rule_type: ruleType,
       value: Number(ruleValue),
-      duration_days: ruleDuration ? Number(ruleDuration) : null,
+      duration_days: ruleKey.startsWith("manager_")
+        ? 30
+        : ruleDuration
+          ? Number(ruleDuration)
+          : null,
       target_partner_id: partnerId.trim() || null,
       effective_from: new Date(effectiveFrom).toISOString(),
       effective_until: effectiveUntil
@@ -463,11 +467,19 @@ export function AdminPhase2TabContent({ tab }: Props) {
             </h2>
             <label className="space-y-1 text-[11px] font-semibold text-ink-secondary">
               Rule
-              <select className={inputClass()} value={ruleKey} onChange={(event) => setRuleKey(event.target.value)}>
+              <select className={inputClass()} value={ruleKey} onChange={(event) => {
+                const nextKey = event.target.value;
+                setRuleKey(nextKey);
+                if (nextKey.startsWith("manager_")) {
+                  setRuleType("fixed_kes");
+                  setRuleDuration("30");
+                }
+              }}>
                 {[
                   "pass_default", "pass_rent", "pass_buy", "pass_land", "pass_auction",
                   "boost_standard_7d", "boost_prime_7d", "auction_success_fee",
                   "vendor_commission_default", "vendor_commission_furniture", "vendor_commission_moving",
+                  "manager_lite_monthly", "manager_portfolio_monthly", "manager_agency_monthly",
                 ].map((key) => <option key={key} value={key}>{key}</option>)}
               </select>
             </label>
@@ -475,7 +487,7 @@ export function AdminPhase2TabContent({ tab }: Props) {
               Rule type
               <select className={inputClass()} value={ruleType} onChange={(event) => setRuleType(event.target.value as typeof ruleType)}>
                 <option value="fixed_kes">Fixed KES</option>
-                <option value="percentage">Percentage</option>
+                <option value="percentage" disabled={ruleKey.startsWith("manager_")}>Percentage</option>
               </select>
             </label>
             <label className="space-y-1 text-[11px] font-semibold text-ink-secondary">
@@ -483,8 +495,8 @@ export function AdminPhase2TabContent({ tab }: Props) {
               <input required min="0" step="0.01" type="number" className={inputClass()} value={ruleValue} onChange={(event) => setRuleValue(event.target.value)} />
             </label>
             <label className="space-y-1 text-[11px] font-semibold text-ink-secondary">
-              Duration in days (passes)
-              <input min="1" step="1" type="number" className={inputClass()} value={ruleDuration} onChange={(event) => setRuleDuration(event.target.value)} />
+              Duration in days (subscriptions are 30)
+              <input min="1" step="1" type="number" className={inputClass()} value={ruleKey.startsWith("manager_") ? "30" : ruleDuration} disabled={ruleKey.startsWith("manager_")} onChange={(event) => setRuleDuration(event.target.value)} />
             </label>
             <label className="space-y-1 text-[11px] font-semibold text-ink-secondary">
               Partner profile UUID (optional)
@@ -674,9 +686,11 @@ export function AdminPhase2TabContent({ tab }: Props) {
 
       {tab === "audit" && (
         <>
-          <div className="grid gap-3 sm:grid-cols-4">
+          <div className="grid gap-3 sm:grid-cols-3 lg:grid-cols-6">
             {[
               ["Gross collected", `KES ${Number(summary.gross_collected_kes ?? 0).toLocaleString()}`],
+              ["Manager subscriptions", `KES ${Number(summary.manager_subscription_gross_kes ?? 0).toLocaleString()}`],
+              ["Active manager plans", String(summary.active_manager_subscriptions ?? 0)],
               ["Discounts given", `KES ${Number(summary.discounts_given_kes ?? 0).toLocaleString()}`],
               ["Reveal credits issued", String(summary.credits_issued ?? 0)],
               ["Active passes", String(summary.active_passes ?? 0)],

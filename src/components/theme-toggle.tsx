@@ -1,18 +1,24 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useSyncExternalStore } from "react";
 import { useTheme } from "next-themes";
 import { Monitor, Moon, Sun } from "lucide-react";
 
+const subscribe = () => () => undefined;
+const getClientSnapshot = () => true;
+const getServerSnapshot = () => false;
+
 export function ThemeToggle() {
   const { theme, setTheme } = useTheme();
-  const [mounted, setMounted] = useState(false);
-
-  useEffect(() => setMounted(true), []);
+  const mounted = useSyncExternalStore(
+    subscribe,
+    getClientSnapshot,
+    getServerSnapshot
+  );
 
   if (!mounted) {
     return (
-      <div className="h-9 w-24 rounded-full border border-subtle bg-card animate-pulse" />
+      <div className="h-8 w-8 shrink-0 rounded-full border border-subtle bg-card animate-pulse sm:h-9 sm:w-24" />
     );
   }
 
@@ -27,24 +33,24 @@ export function ThemeToggle() {
       type="button"
       onClick={cycleTheme}
       aria-label="Cycle color theme"
-      className="inline-flex items-center gap-1.5 rounded-full border border-subtle bg-card px-3 py-1.5 text-xs font-semibold text-ink transition hover:border-emerald-brand"
+      className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-subtle bg-card px-0 text-xs font-semibold text-ink transition hover:border-emerald-brand sm:h-auto sm:w-auto sm:gap-1.5 sm:px-3 sm:py-1.5"
     >
       {theme === "dark" && (
         <>
           <Moon className="h-3.5 w-3.5 text-emerald-brand" />
-          <span>Dark</span>
+          <span className="hidden sm:inline">Dark</span>
         </>
       )}
       {theme === "light" && (
         <>
           <Sun className="h-3.5 w-3.5 text-amber-featured" />
-          <span>Light</span>
+          <span className="hidden sm:inline">Light</span>
         </>
       )}
       {theme === "system" && (
         <>
           <Monitor className="h-3.5 w-3.5 text-ink-secondary" />
-          <span>System</span>
+          <span className="hidden sm:inline">System</span>
         </>
       )}
     </button>

@@ -8,6 +8,7 @@ import {
   type ManagerLeadRow,
   type ManagerListingRow,
 } from "@/components/manager-dashboard-client";
+import { ManagerWorkspace } from "@/components/manager-workspace";
 import type { ManagerProfileData } from "@/components/manager-kyc-panel";
 import { createClient } from "@/lib/supabase/server";
 
@@ -34,6 +35,10 @@ async function ManagerDashboardContent() {
   if (rawProfile.role !== "manager") redirect("/");
 
   const profile = rawProfile as ManagerProfileData;
+
+  let initialBuildings: ManagerBuildingRow[] = [];
+  let initialListings: ManagerListingRow[] = [];
+  let initialLeads: ManagerLeadRow[] = [];
   const [buildingsResult, listingsResult] = await Promise.all([
     supabase
       .from("buildings")
@@ -95,7 +100,7 @@ async function ManagerDashboardContent() {
     );
   }
 
-  const listings: ManagerListingRow[] = rawListings.map((listing) => {
+  initialListings = rawListings.map((listing) => {
     const media = [...(listing.listing_media || [])].sort(
       (left, right) => left.sort_order - right.sort_order
     );
@@ -123,8 +128,8 @@ async function ManagerDashboardContent() {
       unlocks_count: unlockCounts.get(listing.id) || 0,
     };
   });
-
-  const leads: ManagerLeadRow[] = (revealResult.data || []).flatMap((reveal) => {
+  initialBuildings = (buildingsResult.data as ManagerBuildingRow[]) || [];
+  initialLeads = (revealResult.data || []).flatMap((reveal) => {
     const listing = listingDetails.get(reveal.listing_id);
     if (!listing) return [];
 
@@ -142,12 +147,16 @@ async function ManagerDashboardContent() {
 
   return (
     <AppShell userEmail={user.email ?? null} userRole={profile.role}>
-      <ManagerDashboardClient
-        profile={profile}
-        initialBuildings={(buildingsResult.data as ManagerBuildingRow[]) || []}
-        initialListings={listings}
-        initialLeads={leads}
-      />
+      <ManagerWorkspace />
+      <div className="mt-6 border-t border-subtle pt-6">
+        <h2 className="mb-3 text-lg font-black text-ink">Listings, KYC & contact requests</h2>
+        <ManagerDashboardClient
+          profile={profile}
+          initialBuildings={initialBuildings}
+          initialListings={initialListings}
+          initialLeads={initialLeads}
+        />
+      </div>
     </AppShell>
   );
 }
